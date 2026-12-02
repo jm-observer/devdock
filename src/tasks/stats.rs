@@ -184,6 +184,7 @@ mod tests {
             alias_of: None,
             last_run,
             run_count: 0,
+            source: String::new(),
         }
     }
 

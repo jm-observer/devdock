@@ -1,6 +1,7 @@
 //! Makefile.toml（cargo-make）任务解析。归属：tasks 子任务。契约见 docs/design.md §tasks。
 
 mod parse;
+mod source;
 mod stats;
 
 use std::path::Path;
@@ -58,6 +59,7 @@ fn merge(defs: Vec<TaskDef>, stats: &std::collections::HashMap<String, RunStat>)
                 description: d.description,
                 category: d.category,
                 alias_of: d.alias_of,
+                source: d.source,
             }
         })
         .collect();
@@ -108,6 +110,7 @@ description = "g"
         // 别名任务只算它自己的名字，不把 game 的统计算进来，也不反过来
         assert_eq!((out[0].last_run, out[0].run_count), (Some(9), 1));
         assert_eq!((out[2].last_run, out[2].run_count), (None, 0));
+        assert_eq!(out[0].source, "[tasks.default]\nalias = \"game\"");
     }
 
     /// 拿本机真实的 Makefile.toml 跑一遍：`cargo test -- --ignored real_makefiles --nocapture`
@@ -133,6 +136,12 @@ description = "g"
                         .filter_map(|t| t.alias_of.as_ref().map(|a| format!("{}→{a}", t.name)))
                         .collect();
                     let first: Vec<_> = v.iter().take(4).map(|t| t.name.as_str()).collect();
+                    let empty: Vec<_> = v
+                        .iter()
+                        .filter(|t| t.source.is_empty())
+                        .map(|t| t.name.as_str())
+                        .collect();
+                    assert!(empty.is_empty(), "{} 取不到原文: {empty:?}", d.display());
                     println!(
                         "{:<28} tasks={:<3} desc={:<3} cat={:<3} alias={:?} first={:?}",
                         d.file_name().unwrap().to_string_lossy(),
@@ -150,5 +159,16 @@ description = "g"
             }
         }
         assert!(failed.is_empty(), "{failed:?}");
+    }
+
+    /// `cargo test -- --ignored print_net_policy_sources --nocapture`
+    #[test]
+    #[ignore]
+    fn print_net_policy_sources() {
+        let v = list_tasks(Path::new(r"D:\git\net-policy")).unwrap();
+        for name in ["build", "install"] {
+            let t = v.iter().find(|t| t.name == name).unwrap();
+            println!("===== {name} =====\n{}\n", t.source);
+        }
     }
 }

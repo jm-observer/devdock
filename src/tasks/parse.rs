@@ -13,6 +13,8 @@ pub struct TaskDef {
     pub description: Option<String>,
     pub category: Option<String>,
     pub alias_of: Option<String>,
+    /// 任务在文件里的原文，见 `source.rs`
+    pub source: String,
 }
 
 #[derive(Deserialize)]
@@ -29,6 +31,7 @@ struct MakefileRaw {
 /// - 别名：cargo-make 在 Windows 上 `windows_alias` 优先于 `alias`，这里照此取。
 pub fn parse_makefile(text: &str) -> Result<Vec<TaskDef>> {
     let raw: MakefileRaw = toml::from_str(text).context("Makefile.toml 不是合法的 TOML")?;
+    let index = super::source::SourceIndex::new(text);
 
     let mut tasks: Vec<(usize, TaskDef)> = Vec::new();
     for (name, spanned) in raw.tasks {
@@ -55,6 +58,7 @@ pub fn parse_makefile(text: &str) -> Result<Vec<TaskDef>> {
                 description: str_field("description"),
                 category: str_field("category"),
                 alias_of: str_field("windows_alias").or_else(|| str_field("alias")),
+                source: index.task_source(&name),
                 name,
             },
         ));
