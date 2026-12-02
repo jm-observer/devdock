@@ -69,6 +69,7 @@ impl TermState {
     fn spawn(
         &self,
         cwd: &str,
+        hook: &Path,
         cols: u16,
         rows: u16,
         on_event: Channel<TermEvent>,
@@ -82,7 +83,7 @@ impl TermState {
 
         let mut child = pair
             .slave
-            .spawn_command(shell_command(cwd))
+            .spawn_command(shell_command(cwd, hook))
             .context("启动 PowerShell 失败")?;
         // slave 持有 PseudoConsole 的一份引用，不放掉的话 drop master 也关不掉 ConPTY
         drop(pair.slave);
@@ -217,11 +218,12 @@ fn flush_loop(
 }
 
 /// 生产用的 shell 启动命令（测试也走它）。
-fn shell_command(cwd: &Path) -> CommandBuilder {
+/// `hook` 由调用方给：生产走 `history::hook_script_path(&app)`（打包后在 resource 目录），
+/// 测试走 `history::hook_script_path_dev()`。
+fn shell_command(cwd: &Path, hook: &Path) -> CommandBuilder {
     restore_ctrl_c_processing();
-    let hook = crate::history::hook_script_path();
     let mut cmd = CommandBuilder::new(find_shell());
-    for a in shell_args(&hook) {
+    for a in shell_args(hook) {
         cmd.arg(a);
     }
     cmd.cwd(cwd);
@@ -271,8 +273,10 @@ fn which_in_path(exe: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// `-NoLogo -NoExit -Command "<UTF-8 设置>; . '<hook>'"`。
+/// `-NoLogo -NoExit -ExecutionPolicy Bypass -Command "<UTF-8 设置>; . '<hook>'"`。
 /// 输出编码设成 UTF-8：ConPTY 在 Windows 代码页（936）下会把非 ASCII 原生程序输出转坏。
+/// `-ExecutionPolicy Bypass` 只作用于这个进程：回退到 Windows PowerShell 5.1 时，默认的
+/// Restricted 策略会拒绝 dot-source hook（本机实测）；pwsh 下加上也无副作用。
 fn shell_args(hook: &Path) -> Vec<String> {
     let hook = hook.display().to_string().replace('\'', "''");
     let script = format!(
@@ -284,6 +288,8 @@ fn shell_args(hook: &Path) -> Vec<String> {
     vec![
         "-NoLogo".into(),
         "-NoExit".into(),
+        "-ExecutionPolicy".into(),
+        "Bypass".into(),
         "-Command".into(),
         script,
     ]
@@ -341,14 +347,16 @@ pub enum TermEvent {
 /// 在 `cwd` 起一个 pwsh（dot-source hook），返回会话 id。
 #[tauri::command]
 pub async fn term_spawn(
+    app: tauri::AppHandle,
     state: tauri::State<'_, TermState>,
     cwd: String,
     cols: u16,
     rows: u16,
     on_event: Channel<TermEvent>,
 ) -> Result<u32, String> {
+    let hook = crate::history::hook_script_path(&app);
     state
-        .spawn(&cwd, cols, rows, on_event)
+        .spawn(&cwd, &hook, cols, rows, on_event)
         .map_err(|e| format!("{e:#}"))
 }
 
@@ -414,13 +422,16 @@ mod tests {
     #[test]
     fn shell_args_escapes_single_quote_in_hook_path() {
         let args = shell_args(Path::new(r"C:\Users\o'neil\devdock-hook.ps1"));
-        assert_eq!(&args[..3], &["-NoLogo", "-NoExit", "-Command"]);
-        assert!(
-            args[3].contains(r". 'C:\Users\o''neil\devdock-hook.ps1'"),
-            "{}",
-            args[3]
+        assert_eq!(
+            &args[..5],
+            &["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command"]
         );
-        assert!(args[3].contains("UTF8Encoding"));
+        assert!(
+            args[5].contains(r". 'C:\Users\o''neil\devdock-hook.ps1'"),
+            "{}",
+            args[5]
+        );
+        assert!(args[5].contains("UTF8Encoding"));
     }
 
     #[test]
@@ -479,7 +490,10 @@ mod tests {
         let pair = native_pty_system().openpty(pty_size(120, 30)).unwrap();
         let mut child = pair
             .slave
-            .spawn_command(shell_command(&std::env::temp_dir()))
+            .spawn_command(shell_command(
+                &std::env::temp_dir(),
+                &crate::history::hook_script_path_dev(),
+            ))
             .unwrap();
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().unwrap();
@@ -490,13 +504,22 @@ mod tests {
                                                  // ping 跑 30 秒。^C 会连同整条语句列表一起中止，所以标记命令要在 ^C 之后单独发：
                                                  // ping 被打断 → pwsh 回到提示符立刻执行它；没打断 → 这行进 ping 的输入缓冲，30 秒后才执行。
         writer.write_all(b"ping -n 30 127.0.0.1\r").unwrap();
-        std::thread::sleep(Duration::from_secs(3));
+        // 等 ping 真的在跑（出现回复行，中英文系统都带 TTL=）再发 ^C。固定 sleep 在并行跑测试时
+        // 不够：hook 加载 + pwsh 冷启动在负载下会超过 3 秒，^C 落在 ping 开始之前就测不到东西。
+        let mut out = Vec::new();
+        let started = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < started && !String::from_utf8_lossy(&out).contains("TTL=") {
+            if let Ok(c) = rx.recv_timeout(Duration::from_millis(200)) {
+                out.extend(c);
+            }
+        }
+        assert!(String::from_utf8_lossy(&out).contains("TTL="), "30 秒内 ping 没有开始输出");
         writer.write_all(b"\x03").unwrap(); // xterm.js 对 Ctrl+C 发的就是这个字节
         std::thread::sleep(Duration::from_millis(800));
         writer.write_all(b"'PING-' + 'DONE'\r").unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(10);
-        let mut out = Vec::new();
+        out.clear();
         while Instant::now() < deadline && !String::from_utf8_lossy(&out).contains("PING-DONE") {
             if let Ok(c) = rx.recv_timeout(Duration::from_millis(200)) {
                 out.extend(c);
@@ -517,7 +540,7 @@ mod tests {
     fn conpty_probe() {
         let pair = native_pty_system().openpty(pty_size(120, 30)).unwrap();
         let mut cmd = CommandBuilder::new(find_shell());
-        for a in shell_args(&crate::history::hook_script_path()) {
+        for a in shell_args(&crate::history::hook_script_path_dev()) {
             cmd.arg(a);
         }
         cmd.env("DEVDOCK", "1");
