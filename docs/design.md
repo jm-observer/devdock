@@ -3,11 +3,15 @@
 按项目组织的「命令入口 + 终端」桌面程序（二期再加 markdown 文档查看）。
 技术栈：Tauri 2 + React 18 + Vite + Tailwind 3 + xterm.js；Rust 侧 portable-pty（ConPTY）。
 
-## 界面（三栏）
+## 界面（上下分栏，中间横条可拖动）
 
-| 左栏：项目 | 中栏：命令 | 右栏：终端 |
+**上半部分三列：**
+
+| 项目 | 命令 | 内容区 |
 |---|---|---|
-| 扫描根目录 / 手动添加；按最近修改倒序 | 上：cargo-make 任务；下：本项目 PowerShell 历史；各按最近执行倒序；**双击 = 在当前终端执行** | 每项目多标签；切项目不杀进程；输出里路径可点 |
+| 扫描根目录 / 手动添加；按最近修改倒序 | 上：cargo-make 任务；下：本项目 PowerShell 历史；各按最近执行倒序；**单击 = 在内容区查看，双击 = 在当前终端执行** | 选中项的内容：任务在 Makefile.toml 里的原文（`CargoTask.source`）/ 历史命令详情；**二期在这里看 Markdown** |
+
+**下半部分：终端**，每项目多标签；切项目不杀进程；输出里路径可点。
 
 底栏：活动终端的 cwd + git 分支。
 
@@ -49,6 +53,8 @@ Tauri 命令返回 `Result<T, String>`，库内部用 `anyhow`。
 - 执行时间：`history::entries_under(project)` 里匹配 `^cargo\s+make\s+(?:--\S+\s+)*<name>(\s|$)`（容忍
   `cargo make --profile x name` 这类前置参数），取最大 ts 与次数。别名任务单独统计它自己的名字。
 - 排序：有 `last_run` 的倒序在前；其余保持文件内顺序。
+- `source`：任务原文，按行切片（不重新序列化）：从 `[tasks.<name>]` 到下一个不属于 `[tasks.<name>.` 子表的表头，
+  含表头上方紧挨的连续注释行，去掉末尾空行。内容区直接展示。
 
 ## history
 

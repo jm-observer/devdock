@@ -1,5 +1,7 @@
+import clsx from "clsx";
 import { CornerDownRight, Play, SquarePlus, TerminalSquare } from "lucide-react";
 import type { CargoTask, HistoryItem, HookStatus } from "../api";
+import type { Selection } from "./selection";
 import { relativeTime } from "./time";
 
 interface Props {
@@ -8,12 +10,14 @@ interface Props {
   tasksError: string | null;
   history: HistoryItem[];
   hook: HookStatus | null;
+  selection: Selection;
+  onSelect(sel: Selection): void;
   onRun(cmd: string, opts?: { newTab?: boolean }): void;
   onInstallHook(): void;
 }
 
 export function CommandPanel(props: Props) {
-  const { tasks, history, onRun } = props;
+  const { tasks, history, onRun, selection, onSelect } = props;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Section title="cargo make" hint="按最近执行">
@@ -24,7 +28,13 @@ export function CommandPanel(props: Props) {
         {tasks.map((t) => {
           const cmd = `cargo make ${t.name}`;
           return (
-            <Row key={t.name} title={`${cmd}${t.description ? `\n${t.description}` : ""}\n双击执行`} onDoubleClick={() => onRun(cmd)}>
+            <Row
+              key={t.name}
+              title={`${cmd}\n单击查看内容 · 双击执行`}
+              active={selection?.kind === "task" && selection.name === t.name}
+              onClick={() => onSelect({ kind: "task", name: t.name })}
+              onDoubleClick={() => onRun(cmd)}
+            >
               {t.aliasOf ? (
                 <CornerDownRight size={13} className="mt-0.5 shrink-0 text-neutral-600" />
               ) : (
@@ -59,7 +69,9 @@ export function CommandPanel(props: Props) {
         {history.map((h) => (
           <Row
             key={h.cmd}
-            title={`${h.cmd}\n最近在 ${h.lastCwd}\n共 ${h.count} 次 · 双击执行`}
+            title={`${h.cmd}\n单击查看 · 双击执行`}
+            active={selection?.kind === "history" && selection.cmd === h.cmd}
+            onClick={() => onSelect({ kind: "history", cmd: h.cmd })}
             onDoubleClick={() => onRun(h.cmd)}
           >
             <TerminalSquare size={13} className="mt-0.5 shrink-0 text-neutral-600" />
@@ -85,12 +97,16 @@ function Section(props: { title: string; hint: string; grow?: boolean; children:
   );
 }
 
-function Row(props: { title: string; onDoubleClick(): void; children: React.ReactNode }) {
+function Row(props: { title: string; active: boolean; onClick(): void; onDoubleClick(): void; children: React.ReactNode }) {
   return (
     <div
       title={props.title}
+      onClick={props.onClick}
       onDoubleClick={props.onDoubleClick}
-      className="group flex cursor-default select-none items-start gap-1.5 rounded px-2 py-1 hover:bg-neutral-800/70"
+      className={clsx(
+        "group flex cursor-default select-none items-start gap-1.5 rounded px-2 py-1",
+        props.active ? "bg-sky-900/50 text-sky-100" : "hover:bg-neutral-800/70",
+      )}
     >
       {props.children}
     </div>

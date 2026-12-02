@@ -1,5 +1,6 @@
 // Tauri 命令的类型化包装。命令名 / 参数与 src/main.rs 注册的一一对应。
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { isTauri, mockInvoke } from "./mock";
 import type {
   CargoTask,
   HistoryItem,
@@ -11,6 +12,9 @@ import type {
 } from "./types";
 
 export * from "./types";
+
+/** 浏览器里预览布局时走假数据（见 mock.ts），Tauri 里走真命令。 */
+const invoke: typeof tauriInvoke = isTauri ? tauriInvoke : (cmd) => mockInvoke(cmd);
 
 export const api = {
   projectsList: () => invoke<Project[]>("projects_list"),

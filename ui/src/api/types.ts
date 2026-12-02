@@ -25,6 +25,7 @@ export interface CargoTask {
   aliasOf: string | null;
   lastRun: number | null;
   runCount: number;
+  source: string;
 }
 
 export interface HistoryItem {

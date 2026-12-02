@@ -54,6 +54,8 @@ pub struct CargoTask {
     /// 最近一次执行（来自该项目 PowerShell 历史里的 `cargo make <name>`）
     pub last_run: Option<i64>,
     pub run_count: u32,
+    /// 该任务在 Makefile.toml 里的原文（含紧邻上方的注释行与 [tasks.<name>.*] 子表）
+    pub source: String,
 }
 
 /// 历史里的一条原始记录（hook 写的 JSONL 一行）

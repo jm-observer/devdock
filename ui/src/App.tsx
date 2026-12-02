@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Folder, GitBranch } from "lucide-react";
 import { api, type CargoTask, type HistoryItem, type HookStatus, type Project } from "./api";
 import { CommandPanel } from "./panels/CommandPanel";
+import { ContentPane } from "./panels/ContentPane";
+import type { Selection } from "./panels/selection";
+import { SplitV } from "./panels/SplitV";
 import { ProjectList } from "./panels/ProjectList";
 import { TerminalArea, type TerminalAreaHandle } from "./terminal/TerminalArea";
 
@@ -19,6 +22,7 @@ export default function App() {
   const [hook, setHook] = useState<HookStatus | null>(null);
   const [cwd, setCwd] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
 
   const report = useCallback((e: unknown) => setError(String(e)), []);
 
@@ -51,6 +55,7 @@ export default function App() {
   useEffect(() => {
     if (selected) localStorage.setItem(SELECTED_KEY, selected);
     setCwd(null);
+    setSelection(null);
   }, [selected]);
 
   const refreshCommands = useCallback(async () => {
@@ -94,37 +99,48 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="grid min-h-0 flex-1 grid-cols-[220px_300px_minmax(0,1fr)]">
-        <aside className="min-h-0 border-r border-neutral-800">
-          <ProjectList
-            projects={projects}
-            selected={selected}
-            loading={scanning}
-            onSelect={setSelected}
-            onAddRoot={(p) => withList(api.projectsAddRoot(p))}
-            onAddManual={(p) => withList(api.projectsAddManual(p)).then(() => setSelected(p))}
-            onRemove={(p) => withList(api.projectsRemove(p))}
-            onRescan={rescan}
-          />
-        </aside>
-        <section className="min-h-0 border-r border-neutral-800">
-          {project ? (
-            <CommandPanel
-              hasMakefile={project.hasMakefile}
-              tasks={tasks}
-              tasksError={tasksError}
-              history={history}
-              hook={hook}
-              onRun={run}
-              onInstallHook={() => api.historyInstallHook().then(setHook).catch(report)}
-            />
-          ) : (
-            <div className="p-4 text-xs text-neutral-500">先在左边选一个项目</div>
-          )}
-        </section>
-        <main className="min-h-0 min-w-0">
-          <TerminalArea ref={termRef} projectPath={selected} onCwdChange={setCwd} />
-        </main>
+      <div className="min-h-0 flex-1">
+        <SplitV
+          storageKey="devdock.splitTop"
+          defaultRatio={0.5}
+          top={
+            <div className="grid h-full grid-cols-[220px_300px_minmax(0,1fr)]">
+              <aside className="min-h-0 border-r border-neutral-800">
+                <ProjectList
+                  projects={projects}
+                  selected={selected}
+                  loading={scanning}
+                  onSelect={setSelected}
+                  onAddRoot={(p) => withList(api.projectsAddRoot(p))}
+                  onAddManual={(p) => withList(api.projectsAddManual(p)).then(() => setSelected(p))}
+                  onRemove={(p) => withList(api.projectsRemove(p))}
+                  onRescan={rescan}
+                />
+              </aside>
+              <section className="min-h-0 border-r border-neutral-800">
+                {project ? (
+                  <CommandPanel
+                    hasMakefile={project.hasMakefile}
+                    tasks={tasks}
+                    tasksError={tasksError}
+                    history={history}
+                    hook={hook}
+                    selection={selection}
+                    onSelect={setSelection}
+                    onRun={run}
+                    onInstallHook={() => api.historyInstallHook().then(setHook).catch(report)}
+                  />
+                ) : (
+                  <div className="p-4 text-xs text-neutral-500">先在左边选一个项目</div>
+                )}
+              </section>
+              <section className="min-h-0 min-w-0">
+                <ContentPane selection={selection} tasks={tasks} history={history} onRun={run} />
+              </section>
+            </div>
+          }
+          bottom={<TerminalArea ref={termRef} projectPath={selected} onCwdChange={setCwd} />}
+        />
       </div>
       <footer className="flex items-center gap-4 border-t border-neutral-800 bg-neutral-900 px-3 py-1 text-[11px] text-neutral-500">
         <span className="flex items-center gap-1">
