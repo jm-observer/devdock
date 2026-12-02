@@ -14,9 +14,15 @@ use crate::model::{LinkKind, ResolvedLink};
 /// 前端正则找出的候选文本（可能带 `:行:列` / `(行,列)`）按 `cwd` 解析并校验存在。
 /// 返回与 `candidates` 等长，不存在的位置为 None。
 #[tauri::command]
-pub async fn links_resolve(cwd: String, candidates: Vec<String>) -> Result<Vec<Option<ResolvedLink>>, String> {
+pub async fn links_resolve(
+    cwd: String,
+    candidates: Vec<String>,
+) -> Result<Vec<Option<ResolvedLink>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        candidates.iter().map(|c| resolve_one(&cwd, c)).collect::<Vec<_>>()
+        candidates
+            .iter()
+            .map(|c| resolve_one(&cwd, c))
+            .collect::<Vec<_>>()
     })
     .await
     .map_err(|e| e.to_string())
@@ -43,10 +49,15 @@ pub async fn links_reveal(path: String) -> Result<(), String> {
 pub(crate) fn split_suffix(text: &str) -> (&str, Option<u32>, Option<u32>) {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
-        Regex::new(r"^(?P<p>.+?)(?::(?P<l1>\d+)(?::(?P<c1>\d+))?|\((?P<l2>\d+)(?:,\s*(?P<c2>\d+))?\))$").unwrap()
+        Regex::new(
+            r"^(?P<p>.+?)(?::(?P<l1>\d+)(?::(?P<c1>\d+))?|\((?P<l2>\d+)(?:,\s*(?P<c2>\d+))?\))$",
+        )
+        .unwrap()
     });
     let text = text.trim();
-    let Some(m) = re.captures(text) else { return (text, None, None) };
+    let Some(m) = re.captures(text) else {
+        return (text, None, None);
+    };
     let p = m.name("p").unwrap().as_str();
     // `D:12` 这种「整串只有盘符」的不算后缀（实际上是盘符相对路径，终端里不会这么输出）
     if p.len() == 1 && p.as_bytes()[0].is_ascii_alphabetic() {
@@ -62,7 +73,11 @@ pub(crate) fn kind_for(path: &Path, is_dir: bool) -> LinkKind {
     if is_dir {
         return LinkKind::Dir;
     }
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     match ext.as_str() {
         "exe" | "bat" | "cmd" | "ps1" | "com" => LinkKind::Executable,
         "md" | "markdown" => LinkKind::Markdown,
@@ -141,11 +156,15 @@ pub(crate) fn resolve_one(cwd: &str, text: &str) -> Option<ResolvedLink> {
 /// 带行号时交给 VS Code 的文本类扩展名。不在表里的（图片、可执行、压缩包…）走默认程序。
 fn is_source(path: &Path) -> bool {
     const BINARY: &[&str] = &[
-        "exe", "dll", "com", "bat", "cmd", "msi", "pdb", "lib", "obj", "o", "a", "so", "rlib", "zip", "7z", "gz",
-        "tar", "png", "jpg", "jpeg", "gif", "bmp", "ico", "webp", "pdf", "mp3", "mp4", "wav", "flac", "mkv",
-        "docx", "xlsx", "pptx",
+        "exe", "dll", "com", "bat", "cmd", "msi", "pdb", "lib", "obj", "o", "a", "so", "rlib",
+        "zip", "7z", "gz", "tar", "png", "jpg", "jpeg", "gif", "bmp", "ico", "webp", "pdf", "mp3",
+        "mp4", "wav", "flac", "mkv", "docx", "xlsx", "pptx",
     ];
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     !BINARY.contains(&ext.as_str())
 }
 
@@ -217,7 +236,11 @@ fn reveal(path: &str) -> Result<()> {
         bail!("路径不存在：{path}");
     }
     let path = path.replace('/', "\\");
-    let arg = if p.is_dir() { format!("\"{path}\"") } else { format!("/select,\"{path}\"") };
+    let arg = if p.is_dir() {
+        format!("\"{path}\"")
+    } else {
+        format!("/select,\"{path}\"")
+    };
     std::process::Command::new("explorer.exe")
         .raw_arg(arg)
         .spawn()
@@ -227,7 +250,10 @@ fn reveal(path: &str) -> Result<()> {
 
 #[cfg(not(windows))]
 fn spawn_hidden(exe: &Path, args: &[&str]) -> Result<()> {
-    std::process::Command::new(exe).args(args).spawn().with_context(|| format!("启动 {} 失败", exe.display()))?;
+    std::process::Command::new(exe)
+        .args(args)
+        .spawn()
+        .with_context(|| format!("启动 {} 失败", exe.display()))?;
     Ok(())
 }
 
@@ -247,13 +273,31 @@ mod tests {
 
     #[test]
     fn suffix_variants() {
-        assert_eq!(split_suffix("src/lib.rs:42:5"), ("src/lib.rs", Some(42), Some(5)));
-        assert_eq!(split_suffix("src/lib.rs:42"), ("src/lib.rs", Some(42), None));
-        assert_eq!(split_suffix(r"src\a.cpp(12,5)"), (r"src\a.cpp", Some(12), Some(5)));
-        assert_eq!(split_suffix(r"src\a.cpp(12, 5)"), (r"src\a.cpp", Some(12), Some(5)));
+        assert_eq!(
+            split_suffix("src/lib.rs:42:5"),
+            ("src/lib.rs", Some(42), Some(5))
+        );
+        assert_eq!(
+            split_suffix("src/lib.rs:42"),
+            ("src/lib.rs", Some(42), None)
+        );
+        assert_eq!(
+            split_suffix(r"src\a.cpp(12,5)"),
+            (r"src\a.cpp", Some(12), Some(5))
+        );
+        assert_eq!(
+            split_suffix(r"src\a.cpp(12, 5)"),
+            (r"src\a.cpp", Some(12), Some(5))
+        );
         assert_eq!(split_suffix("src/a.cs(7)"), ("src/a.cs", Some(7), None));
-        assert_eq!(split_suffix(r"D:\x\a.rs:3:1"), (r"D:\x\a.rs", Some(3), Some(1)));
-        assert_eq!(split_suffix(r"D:\x\a.ps1:3"), (r"D:\x\a.ps1", Some(3), None));
+        assert_eq!(
+            split_suffix(r"D:\x\a.rs:3:1"),
+            (r"D:\x\a.rs", Some(3), Some(1))
+        );
+        assert_eq!(
+            split_suffix(r"D:\x\a.ps1:3"),
+            (r"D:\x\a.ps1", Some(3), None)
+        );
     }
 
     #[test]
@@ -264,7 +308,10 @@ mod tests {
         assert_eq!(split_suffix("a(b)"), ("a(b)", None, None));
         // 只有盘符时 `D:12` 不拆
         assert_eq!(split_suffix("D:12"), ("D:12", None, None));
-        assert_eq!(split_suffix(r"文档\会议纪要.md:3"), (r"文档\会议纪要.md", Some(3), None));
+        assert_eq!(
+            split_suffix(r"文档\会议纪要.md:3"),
+            (r"文档\会议纪要.md", Some(3), None)
+        );
     }
 
     #[test]
@@ -282,7 +329,10 @@ mod tests {
     #[test]
     fn display_path_normalizes() {
         assert_eq!(display_path(Path::new(r"\\?\D:\git\x")), r"D:\git\x");
-        assert_eq!(display_path(Path::new(r"\\?\UNC\srv\share\a")), r"\\srv\share\a");
+        assert_eq!(
+            display_path(Path::new(r"\\?\UNC\srv\share\a")),
+            r"\\srv\share\a"
+        );
         assert_eq!(display_path(Path::new("d:/git/x/")), r"D:\git\x");
         assert_eq!(display_path(Path::new(r"D:\")), r"D:\");
     }
@@ -311,7 +361,10 @@ mod tests {
         let canon = |rel: &str| display_path(&std::fs::canonicalize(root.join(rel)).unwrap());
 
         let r = resolve_one(&cwd, r"target\release\app.exe").unwrap();
-        assert_eq!((r.kind, r.path.clone()), (LinkKind::Executable, canon(r"target\release\app.exe")));
+        assert_eq!(
+            (r.kind, r.path.clone()),
+            (LinkKind::Executable, canon(r"target\release\app.exe"))
+        );
         assert!(!r.path.starts_with(r"\\?\"));
 
         let r = resolve_one(&cwd, "src/lib.rs:42:5").unwrap();

@@ -99,9 +99,21 @@ description = "g"
 "#;
         let defs = parse_makefile(text).unwrap();
         let entries = [
-            HistoryEntry { ts: 5, cwd: "x".into(), cmd: "cargo make dev".into() },
-            HistoryEntry { ts: 9, cwd: "x".into(), cmd: "cargo make default".into() },
-            HistoryEntry { ts: 7, cwd: "x".into(), cmd: "cargo make dev".into() },
+            HistoryEntry {
+                ts: 5,
+                cwd: "x".into(),
+                cmd: "cargo make dev".into(),
+            },
+            HistoryEntry {
+                ts: 9,
+                cwd: "x".into(),
+                cmd: "cargo make default".into(),
+            },
+            HistoryEntry {
+                ts: 7,
+                cwd: "x".into(),
+                cmd: "cargo make dev".into(),
+            },
         ];
         let out = merge(defs, &run_stats(&entries));
         let names: Vec<_> = out.iter().map(|t| t.name.as_str()).collect();

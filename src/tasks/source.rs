@@ -39,7 +39,11 @@ impl<'a> SourceIndex<'a> {
             let in_string = open.is_some();
             let header = if in_string { None } else { parse_header(text) };
             open = advance_multiline(text, open);
-            lines.push(Line { text, in_string, header });
+            lines.push(Line {
+                text,
+                in_string,
+                header,
+            });
         }
         Self { lines }
     }
@@ -58,10 +62,11 @@ impl<'a> SourceIndex<'a> {
 
     fn header_range(&self, name: &str) -> Option<(usize, usize)> {
         let is_task = |h: &[String]| h.len() >= 2 && h[0] == "tasks" && h[1] == name;
-        let head = self
-            .lines
-            .iter()
-            .position(|l| l.header.as_deref().is_some_and(|h| h.len() == 2 && is_task(h)))?;
+        let head = self.lines.iter().position(|l| {
+            l.header
+                .as_deref()
+                .is_some_and(|h| h.len() == 2 && is_task(h))
+        })?;
 
         let start = self.comment_block_start(head);
         let mut end = self.lines.len();
@@ -330,13 +335,19 @@ script = """
     #[test]
     fn comment_attaches_and_subtable_included() {
         let s = src(FILE, "a");
-        assert!(s.starts_with("# a 的说明第一行\n# a 的说明第二行\n[tasks.a]\n"), "{s}");
+        assert!(
+            s.starts_with("# a 的说明第一行\n# a 的说明第二行\n[tasks.a]\n"),
+            "{s}"
+        );
         assert!(s.contains("# 体内注释留着"), "{s}");
         assert!(
             s.contains("# 子表上方的注释，子表属于 a 所以一并带上\n[tasks.a.windows]\ncommand = \"cargo.exe\""),
             "{s}"
         );
-        assert!(s.ends_with("command = \"cargo.exe\""), "末尾空行要去掉：{s:?}");
+        assert!(
+            s.ends_with("command = \"cargo.exe\""),
+            "末尾空行要去掉：{s:?}"
+        );
         assert!(!s.contains("分隔标题"), "{s}");
     }
 
@@ -383,7 +394,10 @@ script = """
 
     #[test]
     fn header_parsing() {
-        assert_eq!(parse_header("[tasks.a]"), Some(vec!["tasks".into(), "a".into()]));
+        assert_eq!(
+            parse_header("[tasks.a]"),
+            Some(vec!["tasks".into(), "a".into()])
+        );
         assert_eq!(
             parse_header("[[tasks.'x.y'.z]] # c"),
             Some(vec!["tasks".into(), "x.y".into(), "z".into()])

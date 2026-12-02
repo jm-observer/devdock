@@ -133,7 +133,10 @@ mod tests {
             invoked_task("cargo make -e A=1 --loglevel error --quiet dev"),
             Some("dev")
         );
-        assert_eq!(invoked_task("cargo make --makefile x.toml dev"), Some("dev"));
+        assert_eq!(
+            invoked_task("cargo make --makefile x.toml dev"),
+            Some("dev")
+        );
         assert_eq!(invoked_task("cargo make -t dev"), Some("dev"));
         assert_eq!(invoked_task("cargo make --task=dev"), Some("dev"));
         assert_eq!(invoked_task("cargo make -- dev"), Some("dev"));
@@ -159,8 +162,20 @@ mod tests {
             e(10, "cargo make devx"),
         ];
         let s = run_stats(&entries);
-        assert_eq!(s.get("dev"), Some(&RunStat { last_run: 50, count: 1 }));
-        assert_eq!(s.get("dev-no"), Some(&RunStat { last_run: 200, count: 2 }));
+        assert_eq!(
+            s.get("dev"),
+            Some(&RunStat {
+                last_run: 50,
+                count: 1
+            })
+        );
+        assert_eq!(
+            s.get("dev-no"),
+            Some(&RunStat {
+                last_run: 200,
+                count: 2
+            })
+        );
         assert_eq!(s.get("devx").map(|r| r.count), Some(1));
     }
 
@@ -172,7 +187,13 @@ mod tests {
             e(200, "cargo build"),
         ];
         let s = run_stats(&entries);
-        assert_eq!(s.get("build"), Some(&RunStat { last_run: 300, count: 2 }));
+        assert_eq!(
+            s.get("build"),
+            Some(&RunStat {
+                last_run: 300,
+                count: 2
+            })
+        );
         assert_eq!(s.len(), 1);
     }
 
