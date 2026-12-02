@@ -10,15 +10,23 @@ import { ProjectList } from "./panels/ProjectList";
 import { TerminalArea, type TerminalAreaHandle } from "./terminal/TerminalArea";
 
 const SELECTED_KEY = "devdock.selectedProject";
+const EMPTY_COMMANDS = { tasks: [], tasksError: null, history: [] };
 
 export default function App() {
   const termRef = useRef<TerminalAreaHandle>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [scanning, setScanning] = useState(false);
   const [selected, setSelected] = useState<string | null>(() => localStorage.getItem(SELECTED_KEY));
-  const [tasks, setTasks] = useState<CargoTask[]>([]);
-  const [tasksError, setTasksError] = useState<string | null>(null);
-  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [commands, setCommands] = useState<{
+    path: string;
+    tasks: CargoTask[];
+    tasksError: string | null;
+    history: HistoryItem[];
+  } | null>(null);
+  const { tasks, tasksError, history } = commands?.path === selected ? commands : EMPTY_COMMANDS;
+  const selectedPath = useRef(selected);
+  selectedPath.current = selected;
+  const requestId = useRef(0);
   const [hook, setHook] = useState<HookStatus | null>(null);
   const [cwd, setCwd] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,23 +67,23 @@ export default function App() {
   }, [selected]);
 
   const refreshCommands = useCallback(async () => {
-    if (!selected) return;
+    if (!selected || selected !== selectedPath.current) return;
+    const id = ++requestId.current;
     const [t, h] = await Promise.allSettled([api.tasksList(selected), api.historyList(selected, 200)]);
-    if (t.status === "fulfilled") {
-      setTasks(t.value);
-      setTasksError(null);
-    } else {
-      setTasks([]);
-      setTasksError(String(t.reason));
-    }
-    if (h.status === "fulfilled") setHistory(h.value);
-    else report(h.reason);
+    if (id !== requestId.current || selected !== selectedPath.current) return;
+    setCommands((previous) => ({
+      path: selected,
+      tasks: t.status === "fulfilled" ? t.value : [],
+      tasksError: t.status === "rejected" ? String(t.reason) : null,
+      history: h.status === "fulfilled" ? h.value : previous?.path === selected ? previous.history : [],
+    }));
+    if (h.status === "rejected") report(h.reason);
   }, [selected, report]);
 
   useEffect(() => {
-    setTasks([]);
-    setHistory([]);
-    refreshCommands();
+    setCommands(null);
+    void refreshCommands();
+    return () => { requestId.current++; };
   }, [refreshCommands]);
 
   // 历史由 hook 在命令提交时写入：窗口回到前台时刷新一次
@@ -86,12 +94,13 @@ export default function App() {
   }, [refreshCommands]);
 
   const run = useCallback(
-    (cmd: string, opts?: { newTab?: boolean }) => {
-      termRef.current?.run(cmd, opts);
+    (cmd: string) => {
+      if (selected !== selectedPath.current) return;
+      termRef.current?.run(cmd);
       // hook 在回车时写历史，稍等再刷新排序
       setTimeout(refreshCommands, 800);
     },
-    [refreshCommands],
+    [selected, refreshCommands],
   );
 
   // 终端每出一次提示符，上一条命令已由 hook 写进历史：刷新当前项目的命令面板（合并 300ms 内的多次）

@@ -9,7 +9,7 @@
 
 | 项目 | 命令 | 内容区 |
 |---|---|---|
-| 扫描根目录 / 手动添加；按最近修改倒序 | 上：cargo-make 任务；下：本项目 PowerShell 历史；各按最近执行倒序；**单击 = 在内容区查看，双击 = 在当前终端执行** | 选中项的内容：任务在 Makefile.toml 里的原文（`CargoTask.source`）/ 历史命令详情；**二期在这里看 Markdown** |
+| 扫描根目录 / 手动添加；按最近修改倒序 | 上：cargo-make 任务；下：本项目 PowerShell 历史；各按最近执行倒序；**单击 = 在内容区查看，双击 = 在新终端标签执行** | 选中项的内容：任务在 Makefile.toml 里的原文（`CargoTask.source`）/ 历史命令详情；**二期在这里看 Markdown** |
 
 **下半部分：终端**，每项目多标签；切项目不杀进程；输出里路径可点。
 
@@ -82,7 +82,7 @@ Tauri 命令返回 `Result<T, String>`，库内部用 `anyhow`。
 - 前端：`TerminalArea` 维护 `projectPath → 标签列表`，每标签一个 xterm（fit + webgl 插件，WebGL 失败回退）。
   `parser.registerOscHandler(7 / 9)` 解析 cwd，更新该终端的 cwd 并经 `onCwdChange` 上报活动终端。
   每个 xterm 创建后调用 `attachLinks(term, { getCwd, runInTerminal })`。
-  `run(cmd, {newTab})`：当前项目无终端时先建一个。窗口尺寸变化 → fit → `term_resize`。
+  `run(cmd)`：在当前项目下启动新终端，命令由 PowerShell 启动脚本执行。窗口尺寸变化 → fit → `term_resize`。
 - **必须实测**：ConPTY 是否原样透传 OSC 7 / 9;9 / 8。不透传要写进交付说明（后续考虑随包带新版 conpty.dll）。
 - 中文：pwsh 输出编码要是 UTF-8（hook 或启动参数里设 `[Console]::OutputEncoding`）。
 

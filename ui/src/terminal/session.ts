@@ -14,6 +14,12 @@ export interface SessionCallbacks {
   /** 每出一次提示符（hook 每次 prompt 都发 OSC 7/9;9，不论目录变没变）——上一条命令已进历史 */
   onPrompt?(session: TermSession): void;
   onExit(session: TermSession, code: number | null): void;
+  onRunLink?(session: TermSession, cmd: string): void;
+}
+
+export interface StartupCommand {
+  cmd: string;
+  cwd: string;
 }
 
 export class TermSession {
@@ -21,6 +27,7 @@ export class TermSession {
   private readonly fit = new FitAddon();
   private ptyId: number | null = null;
   private pending: string[] = [];
+  private writing = false;
   private disposables: IDisposable[] = [];
   private ro: ResizeObserver | null = null;
   private host: HTMLElement | null = null;
@@ -33,8 +40,9 @@ export class TermSession {
     readonly key: string,
     readonly projectPath: string,
     private readonly cb: SessionCallbacks,
+    private readonly startup?: StartupCommand,
   ) {
-    this.cwd = projectPath;
+    this.cwd = startup?.cwd ?? projectPath;
     this.term = new Terminal({
       fontFamily: "'Cascadia Mono', Consolas, 'Microsoft YaHei Mono', 'Microsoft YaHei', monospace",
       fontSize: 13,
@@ -78,7 +86,7 @@ export class TermSession {
       this.disposables.push(
         attachLinks(this.term, {
           getCwd: () => this.cwd,
-          runInTerminal: (cmd) => this.run(cmd),
+          runInTerminal: (cmd) => this.cb.onRunLink?.(this, cmd),
         }),
       );
       this.fitNow();
@@ -90,18 +98,29 @@ export class TermSession {
     this.ro.observe(el);
   }
 
-  /** 发一行命令（自动补回车）。 */
-  run(cmd: string) {
-    this.write(cmd + "\r");
-  }
-
   write(data: string) {
     if (this.exited || this.disposed) return;
-    if (this.ptyId == null) {
-      this.pending.push(data);
-      return;
+    this.pending.push(data);
+    void this.flushInput();
+  }
+
+  private async flushInput() {
+    const id = this.ptyId;
+    if (id == null || this.writing) return;
+    this.writing = true;
+    try {
+      while (!this.disposed && !this.exited && this.pending.length > 0) {
+        const data = this.pending.splice(0).join("");
+        await api.termWrite(id, data);
+      }
+    } catch (e) {
+      this.pending.length = 0;
+      if (!this.disposed && !this.exited) {
+        this.term.write(`\r\n\x1b[31m[输入发送失败] ${String(e)}\x1b[0m\r\n`);
+      }
+    } finally {
+      this.writing = false;
     }
-    void api.termWrite(this.ptyId, data).catch((e) => console.warn("[terminal] write", e));
   }
 
   focus() {
@@ -117,6 +136,7 @@ export class TermSession {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.pending.length = 0;
     cancelAnimationFrame(this.fitFrame);
     this.ro?.disconnect();
     if (this.ptyId != null && !this.exited) void api.termKill(this.ptyId).catch(() => {});
@@ -152,21 +172,23 @@ export class TermSession {
         this.term.write(new Uint8Array(ev.bytes));
       } else {
         this.exited = true;
+        this.pending.length = 0;
         this.term.write(`\r\n\x1b[90m[进程已退出${ev.code != null ? `，代码 ${ev.code}` : ""}]\x1b[0m\r\n`);
         this.cb.onExit(this, ev.code);
       }
     };
     try {
-      const id = await api.termSpawn(this.projectPath, this.term.cols, this.term.rows, ch);
+      const id = await api.termSpawn(this.cwd, this.term.cols, this.term.rows, ch, this.startup?.cmd);
       if (this.disposed) {
         void api.termKill(id).catch(() => {});
         return;
       }
       this.ptyId = id;
-      const queued = this.pending.splice(0);
-      if (queued.length) this.write(queued.join(""));
+      void this.flushInput();
     } catch (e) {
+      if (this.disposed) return;
       this.exited = true;
+      this.pending.length = 0;
       this.term.write(`\x1b[31m[启动终端失败] ${String(e)}\x1b[0m\r\n`);
       this.cb.onExit(this, null);
     }

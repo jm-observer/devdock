@@ -1,6 +1,6 @@
 // 内容区：展示中栏选中项的内容。一期 = cargo-make 任务原文 / 历史命令详情；
 // 二期在这里加 Markdown 文档查看（同一块区域，按 Selection 的 kind 分派）。
-import { FileText, Play, SquarePlus } from "lucide-react";
+import { FileText, Play } from "lucide-react";
 import type { CargoTask, HistoryItem } from "../api";
 import type { Selection } from "./selection";
 import { relativeTime } from "./time";
@@ -9,7 +9,7 @@ interface Props {
   selection: Selection;
   tasks: CargoTask[];
   history: HistoryItem[];
-  onRun(cmd: string, opts?: { newTab?: boolean }): void;
+  onRun(cmd: string): void;
 }
 
 export function ContentPane({ selection, tasks, history, onRun }: Props) {
@@ -41,13 +41,6 @@ function Header(props: { title: React.ReactNode; sub?: React.ReactNode; cmd: str
         className="flex items-center gap-1 rounded border border-neutral-700 px-2 py-1 text-xs hover:bg-neutral-800"
       >
         <Play size={12} className="text-emerald-500" />
-        执行
-      </button>
-      <button
-        onClick={() => props.onRun(props.cmd, { newTab: true })}
-        className="flex items-center gap-1 rounded border border-neutral-700 px-2 py-1 text-xs hover:bg-neutral-800"
-      >
-        <SquarePlus size={12} />
         新标签执行
       </button>
     </div>

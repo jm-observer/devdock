@@ -610,6 +610,37 @@ mod tests {
             .any(|o| o.starts_with("ESC]9;9;\"") && o.contains("中文 目录\"")));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn hook_skips_append_when_mutex_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = dir.path().join("history.jsonl");
+        let output = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                r#"$ErrorActionPreference = 'Stop'
+                . $env:DEVDOCK_TEST_HOOK
+                $mutex = [PSCustomObject]@{}
+                $mutex | Add-Member ScriptMethod WaitOne { param($timeout) $false }
+                $mutex | Add-Member ScriptMethod ReleaseMutex { throw 'mutex not acquired' }
+                $global:__devdockHook.Mutex = $mutex
+                __devdock_AppendLine 'must not be written without the lock'"#,
+            ])
+            .env("DEVDOCK_TEST_HOOK", hook_script_path_dev())
+            .env(HISTORY_FILE_ENV, &history)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+        assert!(
+            !history.exists(),
+            "hook appended without acquiring the mutex"
+        );
+    }
+
     #[test]
     fn install_respects_utf16_profile() {
         let dir = tempfile::tempdir().unwrap();

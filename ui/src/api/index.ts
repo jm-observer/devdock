@@ -31,8 +31,8 @@ export const api = {
   historyHookStatus: () => invoke<HookStatus>("history_hook_status"),
   historyInstallHook: () => invoke<HookStatus>("history_install_hook"),
 
-  termSpawn: (cwd: string, cols: number, rows: number, onEvent: Channel<TermEvent>) =>
-    invoke<number>("term_spawn", { cwd, cols, rows, onEvent }),
+  termSpawn: (cwd: string, cols: number, rows: number, onEvent: Channel<TermEvent>, command?: string) =>
+    invoke<number>("term_spawn", { cwd, cols, rows, onEvent, command }),
   termWrite: (id: number, data: string) => invoke<void>("term_write", { id, data }),
   termResize: (id: number, cols: number, rows: number) =>
     invoke<void>("term_resize", { id, cols, rows }),

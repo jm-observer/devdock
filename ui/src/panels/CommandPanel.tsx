@@ -12,7 +12,7 @@ interface Props {
   hook: HookStatus | null;
   selection: Selection;
   onSelect(sel: Selection): void;
-  onRun(cmd: string, opts?: { newTab?: boolean }): void;
+  onRun(cmd: string): void;
   onInstallHook(): void;
 }
 
@@ -30,7 +30,7 @@ export function CommandPanel(props: Props) {
           return (
             <Row
               key={t.name}
-              title={`${cmd}\n单击查看内容 · 双击执行`}
+              title={`${cmd}\n单击查看内容 · 双击在新标签执行`}
               active={selection?.kind === "task" && selection.name === t.name}
               onClick={() => onSelect({ kind: "task", name: t.name })}
               onDoubleClick={() => onRun(cmd)}
@@ -48,7 +48,7 @@ export function CommandPanel(props: Props) {
                 </div>
                 {t.description && <div className="truncate text-[11px] text-neutral-500">{t.description}</div>}
               </div>
-              <NewTabBtn onClick={() => onRun(cmd, { newTab: true })} />
+              <NewTabBtn onClick={() => onRun(cmd)} />
               <Ago ms={t.lastRun} />
             </Row>
           );
@@ -69,14 +69,14 @@ export function CommandPanel(props: Props) {
         {history.map((h) => (
           <Row
             key={h.cmd}
-            title={`${h.cmd}\n单击查看 · 双击执行`}
+            title={`${h.cmd}\n单击查看 · 双击在新标签执行`}
             active={selection?.kind === "history" && selection.cmd === h.cmd}
             onClick={() => onSelect({ kind: "history", cmd: h.cmd })}
             onDoubleClick={() => onRun(h.cmd)}
           >
             <TerminalSquare size={13} className="mt-0.5 shrink-0 text-neutral-600" />
             <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{h.cmd}</span>
-            <NewTabBtn onClick={() => onRun(h.cmd, { newTab: true })} />
+            <NewTabBtn onClick={() => onRun(h.cmd)} />
             <Ago ms={h.lastRun} />
           </Row>
         ))}

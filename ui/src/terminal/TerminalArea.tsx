@@ -1,17 +1,16 @@
 // 归属：terminal 子任务。对外契约（App 只依赖这些）：
 //   <TerminalArea ref projectPath onCwdChange />
-//   ref.run(cmd, { newTab? })  在当前项目的活动终端里执行一行命令
+//   ref.run(cmd)  在当前项目的新终端里执行命令
 // 切换项目时，其它项目的终端标签不卸载（隐藏），进程保持。
 // 每个 xterm 实例创建后必须调用 links 模块的 attachLinks(term, ctx)（在 session.ts 里调）。
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Plus, SquareTerminal, X } from "lucide-react";
 import clsx from "clsx";
 import { baseName } from "./osc";
-import { TermSession } from "./session";
+import { TermSession, type StartupCommand } from "./session";
 
 export interface TerminalAreaHandle {
-  /** 写入 `cmd + "\r"`。newTab=true：新开标签（cwd=项目根）后再执行，用于 dev 这类常驻任务 */
-  run(cmd: string, opts?: { newTab?: boolean }): void;
+  run(cmd: string): void;
 }
 
 export interface TerminalAreaProps {
@@ -63,9 +62,9 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
     });
   }, []);
 
-  /** 新建标签并设为活动，返回 session（PTY 在挂载到 DOM 后才起，写入会先排队）。 */
+  /** 新建标签并设为活动。PTY 在挂载到 DOM 后启动。 */
   const newTab = useCallback(
-    (project: string): TermSession => {
+    function openTab(project: string, startup?: StartupCommand) {
       const key = `t${++keySeq}`;
       const s = new TermSession(key, project, {
         onCwd: (sess, cwd) => {
@@ -74,20 +73,20 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
         },
         onPrompt: (sess) => latest.current.onPrompt?.(sess.projectPath),
         onExit: (sess) => patchTab(sess.projectPath, sess.key, { exited: true }),
-      });
+        onRunLink: (sess, cmd) => openTab(sess.projectPath, { cmd, cwd: sess.cwd }),
+      }, startup);
       sessions.current.set(key, s);
       setByProject((prev) => {
         const pt = prev[project] ?? { tabs: [], active: null, nextNo: 1 };
         return {
           ...prev,
           [project]: {
-            tabs: [...pt.tabs, { key, no: pt.nextNo, cwd: project, exited: false }],
+            tabs: [...pt.tabs, { key, no: pt.nextNo, cwd: s.cwd, exited: false }],
             active: key,
             nextNo: pt.nextNo + 1,
           },
         };
       });
-      return s;
     },
     [patchTab],
   );
@@ -117,17 +116,9 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
   useImperativeHandle(
     ref,
     () => ({
-      run(cmd, opts) {
-        const { projectPath: pp, byProject: bp } = latest.current;
-        if (!pp) {
-          console.warn("[terminal] run: 未选择项目", cmd);
-          return;
-        }
-        const activeKey = bp[pp]?.active;
-        let s = activeKey ? sessions.current.get(activeKey) : undefined;
-        if (opts?.newTab || !s || s.exited) s = newTab(pp);
-        s.run(cmd);
-        s.focus();
+      run(cmd) {
+        const { projectPath: pp } = latest.current;
+        if (pp) newTab(pp, { cmd, cwd: pp });
       },
     }),
     [newTab],

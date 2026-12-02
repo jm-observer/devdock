@@ -73,6 +73,7 @@ impl TermState {
         cols: u16,
         rows: u16,
         on_event: Channel<TermEvent>,
+        command: Option<&str>,
     ) -> anyhow::Result<u32> {
         let cwd = Path::new(cwd);
         anyhow::ensure!(cwd.is_dir(), "目录不存在：{}", cwd.display());
@@ -83,7 +84,7 @@ impl TermState {
 
         let mut child = pair
             .slave
-            .spawn_command(shell_command(cwd, hook))
+            .spawn_command(shell_command(cwd, hook, command))
             .context("启动 PowerShell 失败")?;
         // slave 持有 PseudoConsole 的一份引用，不放掉的话 drop master 也关不掉 ConPTY
         drop(pair.slave);
@@ -181,12 +182,8 @@ fn flush_loop(
             *alive = false;
         }
     };
-    'outer: loop {
-        // 阻塞等第一块
-        match rx.recv() {
-            Ok(chunk) => batch.extend_from_slice(&chunk),
-            Err(_) => break,
-        }
+    'outer: while let Ok(chunk) = rx.recv() {
+        batch.extend_from_slice(&chunk);
         let deadline = Instant::now() + BATCH_WINDOW;
         while batch.len() < BATCH_BYTES {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -220,7 +217,7 @@ fn flush_loop(
 /// 生产用的 shell 启动命令（测试也走它）。
 /// `hook` 由调用方给：生产走 `history::hook_script_path(&app)`（打包后在 resource 目录），
 /// 测试走 `history::hook_script_path_dev()`。
-fn shell_command(cwd: &Path, hook: &Path) -> CommandBuilder {
+fn shell_command(cwd: &Path, hook: &Path, command: Option<&str>) -> CommandBuilder {
     restore_ctrl_c_processing();
     let mut cmd = CommandBuilder::new(find_shell());
     for a in shell_args(hook) {
@@ -228,6 +225,8 @@ fn shell_command(cwd: &Path, hook: &Path) -> CommandBuilder {
     }
     cmd.cwd(cwd);
     cmd.env("DEVDOCK", "1");
+    cmd.env("DEVDOCK_STARTUP_COMMAND", command.unwrap_or_default());
+    cmd.env("DEVDOCK_STARTUP_CWD", cwd.as_os_str());
     // 部分工具（如 git 的分页器）按 TERM 判断颜色能力
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
@@ -283,7 +282,22 @@ fn shell_args(hook: &Path) -> Vec<String> {
         "$__dd_utf8=[Text.UTF8Encoding]::new($false); \
          [Console]::OutputEncoding=$__dd_utf8; [Console]::InputEncoding=$__dd_utf8; \
          $OutputEncoding=$__dd_utf8; Remove-Variable __dd_utf8; \
-         if (Test-Path -LiteralPath '{hook}') {{ . '{hook}' }}"
+         if (Test-Path -LiteralPath '{hook}') {{ . '{hook}' }}; \
+         if ($env:DEVDOCK_STARTUP_COMMAND) {{ \
+             . (& {{ \
+                 $command = $env:DEVDOCK_STARTUP_COMMAND; \
+                 $dir = $env:DEVDOCK_STARTUP_CWD; \
+                 Remove-Item Env:DEVDOCK_STARTUP_COMMAND, Env:DEVDOCK_STARTUP_CWD; \
+                 Set-Location -LiteralPath $dir -ErrorAction Stop; \
+                 $script = [scriptblock]::Create($command); \
+                 if ($command.Trim() -and -not $command.StartsWith(' ') -and \
+                     (Get-Command __devdock_WriteEntry -ErrorAction SilentlyContinue)) {{ \
+                     try {{ __devdock_WriteEntry ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) (__devdock_Cwd) $command }} catch {{ }} \
+                 }}; \
+                 Write-Host ('> ' + $command); \
+                 $script \
+             }}) \
+         }}"
     );
     vec![
         "-NoLogo".into(),
@@ -353,10 +367,11 @@ pub async fn term_spawn(
     cols: u16,
     rows: u16,
     on_event: Channel<TermEvent>,
+    command: Option<String>,
 ) -> Result<u32, String> {
     let hook = crate::history::hook_script_path(&app);
     state
-        .spawn(&cwd, &hook, cols, rows, on_event)
+        .spawn(&cwd, &hook, cols, rows, on_event, command.as_deref())
         .map_err(|e| format!("{e:#}"))
 }
 
@@ -419,12 +434,50 @@ pub async fn term_kill(state: tauri::State<'_, TermState>, id: u32) -> Result<()
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn startup_command_runs_in_requested_directory_and_records_history_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let cwd = temp.path().join("project [1]");
+        std::fs::create_dir(&cwd).unwrap();
+        let history = temp.path().join("history.jsonl");
+        let command = r#"$message = 'a "quoted" value'
+if (-not (Test-Path Env:DEVDOCK_STARTUP_COMMAND)) {
+    [IO.File]::WriteAllText((Join-Path $PWD 'result.txt'), $message)
+}"#;
+        let args = shell_args(&crate::history::hook_script_path_dev());
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive"])
+            .args(args.iter().filter(|arg| arg.as_str() != "-NoExit"))
+            .current_dir(temp.path())
+            .env("DEVDOCK_STARTUP_COMMAND", command)
+            .env("DEVDOCK_STARTUP_CWD", &cwd)
+            .env("DEVDOCK_HISTORY_FILE", &history)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+        assert_eq!(
+            std::fs::read_to_string(cwd.join("result.txt")).unwrap(),
+            r#"a "quoted" value"#
+        );
+        let recorded = std::fs::read_to_string(history).unwrap();
+        assert_eq!(recorded.lines().count(), 1);
+        let entry: crate::model::HistoryEntry = serde_json::from_str(&recorded).unwrap();
+        assert_eq!(entry.cmd, command);
+    }
+
     #[test]
     fn shell_args_escapes_single_quote_in_hook_path() {
         let args = shell_args(Path::new(r"C:\Users\o'neil\devdock-hook.ps1"));
         assert_eq!(
             &args[..5],
-            &["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command"]
+            &[
+                "-NoLogo",
+                "-NoExit",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command"
+            ]
         );
         assert!(
             args[5].contains(r". 'C:\Users\o''neil\devdock-hook.ps1'"),
@@ -491,6 +544,7 @@ mod tests {
         let mut cmd = shell_command(
             &std::env::temp_dir(),
             &crate::history::hook_script_path_dev(),
+            None,
         );
         // hook 是真的：不重定向的话，测试里敲的命令会写进用户真实的 history.jsonl
         let hist = tempfile::tempdir().unwrap();
@@ -514,7 +568,10 @@ mod tests {
                 out.extend(c);
             }
         }
-        assert!(String::from_utf8_lossy(&out).contains("TTL="), "30 秒内 ping 没有开始输出");
+        assert!(
+            String::from_utf8_lossy(&out).contains("TTL="),
+            "30 秒内 ping 没有开始输出"
+        );
         writer.write_all(b"\x03").unwrap(); // xterm.js 对 Ctrl+C 发的就是这个字节
         std::thread::sleep(Duration::from_millis(800));
         writer.write_all(b"'PING-' + 'DONE'\r").unwrap();

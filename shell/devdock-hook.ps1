@@ -53,6 +53,8 @@
         $locked = $false
         try {
             try { $locked = $mutex.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
+            # 超时时跳过该条，避免与持锁进程并发写入
+            if (-not $locked) { return }
             $fs = [System.IO.FileStream]::new($path, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write,
                 [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
             try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
