@@ -94,6 +94,17 @@ export default function App() {
     [refreshCommands],
   );
 
+  // 终端每出一次提示符，上一条命令已由 hook 写进历史：刷新当前项目的命令面板（合并 300ms 内的多次）
+  const promptTimer = useRef<number | undefined>(undefined);
+  const onPrompt = useCallback(
+    (path: string) => {
+      if (path !== selected) return;
+      window.clearTimeout(promptTimer.current);
+      promptTimer.current = window.setTimeout(refreshCommands, 300);
+    },
+    [selected, refreshCommands],
+  );
+
   const withList = (p: Promise<Project[]>) => p.then(setProjects).catch(report);
   const project = projects.find((p) => p.path === selected) ?? null;
 
@@ -139,7 +150,7 @@ export default function App() {
               </section>
             </div>
           }
-          bottom={<TerminalArea ref={termRef} projectPath={selected} onCwdChange={setCwd} />}
+          bottom={<TerminalArea ref={termRef} projectPath={selected} onCwdChange={setCwd} onPrompt={onPrompt} />}
         />
       </div>
       <footer className="flex items-center gap-4 border-t border-neutral-800 bg-neutral-900 px-3 py-1 text-[11px] text-neutral-500">

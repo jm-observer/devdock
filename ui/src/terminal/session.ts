@@ -11,6 +11,8 @@ import { parseOsc7, parseOsc9 } from "./osc";
 
 export interface SessionCallbacks {
   onCwd(session: TermSession, cwd: string): void;
+  /** 每出一次提示符（hook 每次 prompt 都发 OSC 7/9;9，不论目录变没变）——上一条命令已进历史 */
+  onPrompt?(session: TermSession): void;
   onExit(session: TermSession, code: number | null): void;
 }
 
@@ -171,6 +173,7 @@ export class TermSession {
   }
 
   private setCwd(p: string) {
+    this.cb.onPrompt?.(this);
     if (p === this.cwd) return;
     this.cwd = p;
     this.cb.onCwd(this, p);

@@ -488,13 +488,14 @@ mod tests {
         unsafe { SetConsoleCtrlHandler(None, 1) }; // 模拟继承来的忽略标志
 
         let pair = native_pty_system().openpty(pty_size(120, 30)).unwrap();
-        let mut child = pair
-            .slave
-            .spawn_command(shell_command(
-                &std::env::temp_dir(),
-                &crate::history::hook_script_path_dev(),
-            ))
-            .unwrap();
+        let mut cmd = shell_command(
+            &std::env::temp_dir(),
+            &crate::history::hook_script_path_dev(),
+        );
+        // hook 是真的：不重定向的话，测试里敲的命令会写进用户真实的 history.jsonl
+        let hist = tempfile::tempdir().unwrap();
+        cmd.env("DEVDOCK_HISTORY_FILE", hist.path().join("history.jsonl"));
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().unwrap();
         let mut writer = pair.master.take_writer().unwrap();
@@ -544,6 +545,8 @@ mod tests {
             cmd.arg(a);
         }
         cmd.env("DEVDOCK", "1");
+        let hist = tempfile::tempdir().unwrap();
+        cmd.env("DEVDOCK_HISTORY_FILE", hist.path().join("history.jsonl"));
         let mut child = pair.slave.spawn_command(cmd).unwrap();
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().unwrap();

@@ -18,6 +18,8 @@ export interface TerminalAreaProps {
   projectPath: string | null;
   /** 活动终端上报的 cwd 变化（OSC 7 / 9;9），用于底栏显示 */
   onCwdChange?(cwd: string): void;
+  /** 某个终端出了提示符（上一条命令已由 hook 写进历史），用于刷新命令面板 */
+  onPrompt?(projectPath: string): void;
 }
 
 interface TabInfo {
@@ -37,7 +39,7 @@ interface ProjectTabs {
 let keySeq = 0;
 
 export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(function TerminalArea(
-  { projectPath, onCwdChange },
+  { projectPath, onCwdChange, onPrompt },
   ref,
 ) {
   const [byProject, setByProject] = useState<Record<string, ProjectTabs>>({});
@@ -45,8 +47,8 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
   // 开发态调试入口：WebView2 远程调试（CDP）时可直接读各终端的 xterm 缓冲区
   if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __devdockTerms?: unknown }).__devdockTerms = sessions.current;
   // 回调里要读最新值（session 的回调是创建时绑定的）
-  const latest = useRef({ projectPath, byProject, onCwdChange });
-  latest.current = { projectPath, byProject, onCwdChange };
+  const latest = useRef({ projectPath, byProject, onCwdChange, onPrompt });
+  latest.current = { projectPath, byProject, onCwdChange, onPrompt };
 
   const isActive = (s: TermSession) => {
     const { projectPath: pp, byProject: bp } = latest.current;
@@ -70,6 +72,7 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
           patchTab(sess.projectPath, sess.key, { cwd });
           if (isActive(sess)) latest.current.onCwdChange?.(cwd);
         },
+        onPrompt: (sess) => latest.current.onPrompt?.(sess.projectPath),
         onExit: (sess) => patchTab(sess.projectPath, sess.key, { exited: true }),
       });
       sessions.current.set(key, s);
