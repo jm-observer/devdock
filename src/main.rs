@@ -30,6 +30,13 @@ fn main() {
             links::links_open,
             links::links_reveal,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running devdock");
+        .build(tauri::generate_context!())
+        .expect("error while building devdock")
+        .run(|app, event| {
+            // 退出时杀掉所有终端的进程树（terminal 模块）
+            if let tauri::RunEvent::Exit = event {
+                use tauri::Manager;
+                app.state::<terminal::TermState>().kill_all();
+            }
+        });
 }
