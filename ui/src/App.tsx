@@ -1,17 +1,148 @@
 // 归属：主会话（布局与集成）。各面板在 src/panels/，终端在 src/terminal/。
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Folder, GitBranch } from "lucide-react";
+import { api, type CargoTask, type HistoryItem, type HookStatus, type Project } from "./api";
+import { CommandPanel } from "./panels/CommandPanel";
+import { ProjectList } from "./panels/ProjectList";
 import { TerminalArea, type TerminalAreaHandle } from "./terminal/TerminalArea";
+
+const SELECTED_KEY = "devdock.selectedProject";
 
 export default function App() {
   const termRef = useRef<TerminalAreaHandle>(null);
-  const [projectPath] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [selected, setSelected] = useState<string | null>(() => localStorage.getItem(SELECTED_KEY));
+  const [tasks, setTasks] = useState<CargoTask[]>([]);
+  const [tasksError, setTasksError] = useState<string | null>(null);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [hook, setHook] = useState<HookStatus | null>(null);
+  const [cwd, setCwd] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const report = useCallback((e: unknown) => setError(String(e)), []);
+
+  // 项目列表：先拿缓存，空则扫一遍
+  const rescan = useCallback(async () => {
+    setScanning(true);
+    try {
+      setProjects(await api.projectsRescan());
+    } catch (e) {
+      report(e);
+    } finally {
+      setScanning(false);
+    }
+  }, [report]);
+
+  useEffect(() => {
+    api
+      .projectsList()
+      .then((list) => (list.length > 0 ? setProjects(list) : rescan()))
+      .catch(report);
+    api.historyHookStatus().then(setHook).catch(report);
+  }, [rescan, report]);
+
+  // 选中项目失效（被移除 / 首次启动）时落到第一个
+  useEffect(() => {
+    if (projects.length === 0) return;
+    if (!selected || !projects.some((p) => p.path === selected)) setSelected(projects[0].path);
+  }, [projects, selected]);
+
+  useEffect(() => {
+    if (selected) localStorage.setItem(SELECTED_KEY, selected);
+    setCwd(null);
+  }, [selected]);
+
+  const refreshCommands = useCallback(async () => {
+    if (!selected) return;
+    const [t, h] = await Promise.allSettled([api.tasksList(selected), api.historyList(selected, 200)]);
+    if (t.status === "fulfilled") {
+      setTasks(t.value);
+      setTasksError(null);
+    } else {
+      setTasks([]);
+      setTasksError(String(t.reason));
+    }
+    if (h.status === "fulfilled") setHistory(h.value);
+    else report(h.reason);
+  }, [selected, report]);
+
+  useEffect(() => {
+    setTasks([]);
+    setHistory([]);
+    refreshCommands();
+  }, [refreshCommands]);
+
+  // 历史由 hook 在命令提交时写入：窗口回到前台时刷新一次
+  useEffect(() => {
+    const onFocus = () => refreshCommands();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshCommands]);
+
+  const run = useCallback(
+    (cmd: string, opts?: { newTab?: boolean }) => {
+      termRef.current?.run(cmd, opts);
+      // hook 在回车时写历史，稍等再刷新排序
+      setTimeout(refreshCommands, 800);
+    },
+    [refreshCommands],
+  );
+
+  const withList = (p: Promise<Project[]>) => p.then(setProjects).catch(report);
+  const project = projects.find((p) => p.path === selected) ?? null;
+
   return (
-    <div className="grid h-full grid-cols-[220px_280px_minmax(0,1fr)]">
-      <aside className="border-r border-neutral-800 p-2 text-neutral-500">项目</aside>
-      <section className="border-r border-neutral-800 p-2 text-neutral-500">命令</section>
-      <main className="min-w-0">
-        <TerminalArea ref={termRef} projectPath={projectPath} />
-      </main>
+    <div className="flex h-full flex-col">
+      <div className="grid min-h-0 flex-1 grid-cols-[220px_300px_minmax(0,1fr)]">
+        <aside className="min-h-0 border-r border-neutral-800">
+          <ProjectList
+            projects={projects}
+            selected={selected}
+            loading={scanning}
+            onSelect={setSelected}
+            onAddRoot={(p) => withList(api.projectsAddRoot(p))}
+            onAddManual={(p) => withList(api.projectsAddManual(p)).then(() => setSelected(p))}
+            onRemove={(p) => withList(api.projectsRemove(p))}
+            onRescan={rescan}
+          />
+        </aside>
+        <section className="min-h-0 border-r border-neutral-800">
+          {project ? (
+            <CommandPanel
+              hasMakefile={project.hasMakefile}
+              tasks={tasks}
+              tasksError={tasksError}
+              history={history}
+              hook={hook}
+              onRun={run}
+              onInstallHook={() => api.historyInstallHook().then(setHook).catch(report)}
+            />
+          ) : (
+            <div className="p-4 text-xs text-neutral-500">先在左边选一个项目</div>
+          )}
+        </section>
+        <main className="min-h-0 min-w-0">
+          <TerminalArea ref={termRef} projectPath={selected} onCwdChange={setCwd} />
+        </main>
+      </div>
+      <footer className="flex items-center gap-4 border-t border-neutral-800 bg-neutral-900 px-3 py-1 text-[11px] text-neutral-500">
+        <span className="flex items-center gap-1">
+          <Folder size={12} />
+          {cwd ?? project?.path ?? "—"}
+        </span>
+        {project?.gitBranch && (
+          <span className="flex items-center gap-1">
+            <GitBranch size={12} />
+            {project.gitBranch}
+          </span>
+        )}
+        {error && (
+          <button className="ml-auto truncate text-red-400" title="点击关闭" onClick={() => setError(null)}>
+            {error}
+          </button>
+        )}
+      </footer>
     </div>
   );
 }
