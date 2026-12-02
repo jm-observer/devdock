@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "devdock",
+  "version": "0.1.0",
+  "identifier": "com.jmobserver.devdock",
+  "build": {
+    "frontendDist": "ui/dist",
+    "devUrl": "http://localhost:1430",
+    "beforeDevCommand": "npm --prefix ui run dev",
+    "beforeBuildCommand": "npm --prefix ui run build"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "devdock",
+        "dragDropEnabled": false,
+        "width": 1280,
+        "height": 800,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "nsis",
+    "icon": ["icons/icon.ico"],
+    "resources": ["shell/devdock-hook.ps1"],
+    "category": "DeveloperTool",
+    "shortDescription": "按项目组织的文档 + 终端"
+  }
+}
