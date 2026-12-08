@@ -75,8 +75,10 @@ export function ProjectList(props: Props) {
         <div aria-label="最近打开的文件" className="max-h-40 shrink-0 overflow-auto border-b border-neutral-800 px-2 py-1 text-xs">
           {recent.length === 0 && <div className="py-1 text-neutral-400">还没有打开过文件</div>}
           {recent.map((file) => (
-            <button key={file.path} type="button" title={file.path} onClick={() => locate(file)}
-              className="block w-full rounded px-1 py-1 text-left hover:bg-neutral-800">
+            <button key={file.path} type="button" title={file.path}
+              onClick={(event) => { if (event.detail === 0) locate(file); }}
+              onDoubleClick={() => locate(file)}
+              className="block w-full select-none rounded px-1 py-1 text-left hover:bg-neutral-800">
               <span className="block truncate">{file.relativePath.split(/[\\/]/).pop()}</span>
               <span className="block truncate text-neutral-400">
                 {projects.find((project) => project.path === file.projectPath)?.name} / {file.relativePath}
@@ -122,7 +124,7 @@ export function ProjectList(props: Props) {
               onClick={() => onSelect(p.path)}
               onDoubleClick={() => setExpanded((current) => current === p.path ? null : p.path)}
               className={clsx(
-                "group flex cursor-default items-center gap-1.5 rounded px-2 py-1",
+                "group flex cursor-default select-none items-center gap-1.5 rounded px-2 py-1",
                 active ? "bg-sky-900/50 text-sky-100" : "hover:bg-neutral-800/70",
               )}
             >
@@ -192,7 +194,9 @@ function FileSearch({ projects, selected, onLocate }: {
       {status && <div role="status" className="mt-1 text-neutral-400">{status}</div>}
       <div className="max-h-40 overflow-auto">
         {results.map((result) => <button key={`${result.projectPath}|${result.path}`} type="button" title={result.path}
-          className="block w-full truncate py-1 text-left hover:bg-neutral-800" onClick={() => onLocate(result)}>
+          className="block w-full select-none truncate py-1 text-left hover:bg-neutral-800"
+          onClick={(event) => { if (event.detail === 0) onLocate(result); }}
+          onDoubleClick={() => onLocate(result)}>
           {projects.find((project) => project.path === result.projectPath)?.name ?? result.projectPath} / {result.relativePath}
         </button>)}
       </div>

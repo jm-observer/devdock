@@ -34,13 +34,15 @@ export function ProjectFiles({ path, target, onOpen }: Props) {
         const located = entryKey === targetKey;
         return (
         <div key={entry.path}>
-          <button title={entry.path} aria-current={located ? "location" : undefined}
+          <button type="button" title={entry.path} aria-current={located ? "location" : undefined}
             ref={located ? (element) => element?.scrollIntoView({ block: "nearest" }) : undefined}
             aria-expanded={entry.isDir ? !!open : undefined}
-            onClick={() => entry.isDir
-              ? setExpanded((prev) => ({ ...prev, [entry.path]: !open }))
-              : onOpen(entry.path)}
-            className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-neutral-800 ${located ? "bg-sky-900/50 text-sky-100" : ""}`}>
+            onClick={(event) => {
+              if (entry.isDir) setExpanded((prev) => ({ ...prev, [entry.path]: !open }));
+              else if (event.detail === 0) onOpen(entry.path);
+            }}
+            onDoubleClick={entry.isDir ? undefined : () => onOpen(entry.path)}
+            className={`flex w-full select-none items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-neutral-800 ${located ? "bg-sky-900/50 text-sky-100" : ""}`}>
             {entry.isDir ? <>
               {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
               <Folder size={13} className="shrink-0 text-neutral-400" />

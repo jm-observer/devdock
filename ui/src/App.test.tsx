@@ -92,7 +92,10 @@ it("finds files in another project and locates the result in its project tree", 
     host.querySelector<HTMLInputElement>('input[name="query"]')!.value = "Makefile.toml";
     await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(vi.mocked(api.projectFindFiles).mock.calls[0]?.[0]).toEqual(["A", "B"]);
-    await act(async () => host.querySelector<HTMLElement>("form button[type=button]")!.click());
+    const result = host.querySelector<HTMLElement>("form button[type=button]")!;
+    await act(async () => result.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    expect.soft(host.querySelector('aside [aria-current="location"]')).toBeNull();
+    await act(async () => result.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 })));
     expect(host.querySelector('aside [aria-current="location"]')?.textContent).toContain("Makefile.toml");
     expect(terminal.props?.projectPath).toBe("B");
     expect(host.querySelector("section:last-child")?.textContent).toContain("# full file");
@@ -103,7 +106,9 @@ it("finds files in another project and locates the result in its project tree", 
     await act(async () => host.querySelector<HTMLElement>('[title="最近打开"]')!.click());
     const recent = host.querySelector<HTMLElement>('[aria-label="最近打开的文件"] button')!;
     expect(recent.textContent).toContain("B / Makefile.toml");
-    await act(async () => recent.click());
+    await act(async () => recent.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    expect.soft(terminal.props?.projectPath).toBe("A");
+    await act(async () => recent.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 })));
     expect(terminal.props?.projectPath).toBe("B");
     expect(host.querySelector('aside [aria-current="location"]')?.textContent).toContain("Makefile.toml");
     expect(host.querySelector("section:last-child")?.textContent).toContain("# full file");
@@ -174,6 +179,12 @@ it("restores project commands on single click and opens the file tree on double 
     expect(host.querySelector('[title^="Get-ChildItem"]')).toBeTruthy();
     expect(host.querySelector("aside")?.textContent).not.toContain("Makefile.toml");
     await act(async () => projectRow.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect.soft(projectRow.classList.contains("select-none")).toBe(true);
+    const file = host.querySelector<HTMLElement>('aside [title$="Makefile.toml"]')!;
+    await act(async () => file.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    expect.soft(host.querySelector("section:last-child")?.textContent).not.toContain("# full file");
+    await act(async () => file.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 })));
+    expect(host.querySelector("section:last-child")?.textContent).toContain("# full file");
     host.querySelector('[title^="cargo make dev"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
     await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')!.click());
     expect(host.querySelector("section:last-child")?.textContent).toContain("# full file");
