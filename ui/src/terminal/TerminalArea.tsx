@@ -6,19 +6,23 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Plus, SquareTerminal, X } from "lucide-react";
 import clsx from "clsx";
+import type { Theme } from "../theme";
 import { baseName } from "./osc";
 import { TermSession, type StartupCommand } from "./session";
 
 export interface TerminalAreaHandle {
-  run(cmd: string): void;
+  run(cmd: string, project?: string, cwd?: string): void;
+  activate(project: string, key: string): void;
 }
 
 export interface TerminalAreaProps {
   projectPath: string | null;
+  theme?: Theme;
   /** 活动终端上报的 cwd 变化（OSC 7 / 9;9），用于底栏显示 */
   onCwdChange?(cwd: string): void;
   /** 某个终端出了提示符（上一条命令已由 hook 写进历史），用于刷新命令面板 */
   onPrompt?(projectPath: string): void;
+  onRun?(project: string, key: string, id: string | null): void;
 }
 
 interface TabInfo {
@@ -38,7 +42,7 @@ interface ProjectTabs {
 let keySeq = 0;
 
 export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(function TerminalArea(
-  { projectPath, onCwdChange, onPrompt },
+  { projectPath, theme = "dark", onCwdChange, onPrompt, onRun },
   ref,
 ) {
   const [byProject, setByProject] = useState<Record<string, ProjectTabs>>({});
@@ -46,8 +50,8 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
   // 开发态调试入口：WebView2 远程调试（CDP）时可直接读各终端的 xterm 缓冲区
   if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __devdockTerms?: unknown }).__devdockTerms = sessions.current;
   // 回调里要读最新值（session 的回调是创建时绑定的）
-  const latest = useRef({ projectPath, byProject, onCwdChange, onPrompt });
-  latest.current = { projectPath, byProject, onCwdChange, onPrompt };
+  const latest = useRef({ projectPath, byProject, onCwdChange, onPrompt, onRun });
+  latest.current = { projectPath, byProject, onCwdChange, onPrompt, onRun };
 
   const isActive = (s: TermSession) => {
     const { projectPath: pp, byProject: bp } = latest.current;
@@ -72,8 +76,12 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
           if (isActive(sess)) latest.current.onCwdChange?.(cwd);
         },
         onPrompt: (sess) => latest.current.onPrompt?.(sess.projectPath),
-        onExit: (sess) => patchTab(sess.projectPath, sess.key, { exited: true }),
-        onRunLink: (sess, cmd) => openTab(sess.projectPath, { cmd, cwd: sess.cwd }),
+        onRun: (sess, id) => latest.current.onRun?.(sess.projectPath, sess.key, id),
+        onExit: (sess) => {
+          latest.current.onRun?.(sess.projectPath, sess.key, null);
+          patchTab(sess.projectPath, sess.key, { exited: true });
+        },
+        onRunLink: (sess, cmd) => openTab(sess.projectPath, { cmd, cwd: sess.cwd, skipHistory: true }),
       }, startup);
       sessions.current.set(key, s);
       setByProject((prev) => {
@@ -94,6 +102,7 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
   const closeTab = useCallback((project: string, key: string) => {
     sessions.current.get(key)?.dispose();
     sessions.current.delete(key);
+    latest.current.onRun?.(project, key, null);
     setByProject((prev) => {
       const pt = prev[project];
       if (!pt) return prev;
@@ -116,12 +125,13 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
   useImperativeHandle(
     ref,
     () => ({
-      run(cmd) {
-        const { projectPath: pp } = latest.current;
-        if (pp) newTab(pp, { cmd, cwd: pp });
+      run(cmd, project, cwd) {
+        const path = project ?? latest.current.projectPath;
+        if (path) newTab(path, { cmd, cwd: cwd ?? path });
       },
+      activate,
     }),
-    [newTab],
+    [newTab, activate],
   );
 
   const current = projectPath ? byProject[projectPath] : undefined;
@@ -142,7 +152,7 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#0a0a0a]">
+    <div className="flex h-full min-h-0 flex-col bg-neutral-950">
       {projectPath && (
         <div className="flex h-8 shrink-0 items-stretch border-b border-neutral-800 text-xs">
           <div className="flex min-w-0 items-stretch overflow-x-auto">
@@ -192,7 +202,7 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
       <div className="relative min-h-0 flex-1">
         {allTabs.map(({ tab, visible }) => {
           const s = sessions.current.get(tab.key);
-          return s ? <TermHost key={tab.key} session={s} visible={visible} /> : null;
+          return s ? <TermHost key={tab.key} session={s} visible={visible} theme={theme} /> : null;
         })}
         {(!projectPath || !current?.tabs.length) && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-neutral-500">
@@ -213,8 +223,9 @@ export const TerminalArea = forwardRef<TerminalAreaHandle, TerminalAreaProps>(fu
   );
 });
 
-function TermHost({ session, visible }: { session: TermSession; visible: boolean }) {
+function TermHost({ session, visible, theme }: { session: TermSession; visible: boolean; theme: Theme }) {
   const el = useRef<HTMLDivElement>(null);
+  useEffect(() => session.setTheme(theme), [session, theme]);
   useEffect(() => {
     if (el.current) session.attach(el.current);
     // 不在 cleanup 里 dispose：StrictMode 会假卸载一次；真正关闭由 closeTab 负责

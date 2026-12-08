@@ -56,12 +56,17 @@ pub struct CargoTask {
     pub run_count: u32,
     /// 该任务在 Makefile.toml 里的原文（含紧邻上方的注释行与 [tasks.<name>.*] 子表）
     pub source: String,
+    pub source_line: usize,
 }
 
 /// 历史里的一条原始记录（hook 写的 JSONL 一行）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryEntry {
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub project_path: Option<String>,
     pub ts: i64,
     pub cwd: String,
     pub cmd: String,
@@ -71,6 +76,7 @@ pub struct HistoryEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryItem {
+    pub run_id: Option<String>,
     pub cmd: String,
     pub last_run: i64,
     pub count: u32,

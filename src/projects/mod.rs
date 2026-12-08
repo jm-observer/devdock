@@ -8,6 +8,7 @@
 //! 命令层只做「加锁 → 读配置 → 改 → 存 → 更新内存缓存」，重活放到阻塞线程池。
 
 mod config;
+pub mod files;
 mod mtime;
 pub mod path;
 mod scan;

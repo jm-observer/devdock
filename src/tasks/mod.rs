@@ -60,6 +60,7 @@ fn merge(defs: Vec<TaskDef>, stats: &std::collections::HashMap<String, RunStat>)
                 category: d.category,
                 alias_of: d.alias_of,
                 source: d.source,
+                source_line: d.source_line,
             }
         })
         .collect();
@@ -100,16 +101,22 @@ description = "g"
         let defs = parse_makefile(text).unwrap();
         let entries = [
             HistoryEntry {
+                run_id: None,
+                project_path: None,
                 ts: 5,
                 cwd: "x".into(),
                 cmd: "cargo make dev".into(),
             },
             HistoryEntry {
+                run_id: None,
+                project_path: None,
                 ts: 9,
                 cwd: "x".into(),
                 cmd: "cargo make default".into(),
             },
             HistoryEntry {
+                run_id: None,
+                project_path: None,
                 ts: 7,
                 cwd: "x".into(),
                 cmd: "cargo make dev".into(),

@@ -3,6 +3,18 @@
 
 export type ProjectKind = "cargo" | "cargo_make" | "git" | "manual";
 
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+}
+
+export interface FileMatch {
+  projectPath: string;
+  path: string;
+  relativePath: string;
+}
+
 export interface Project {
   path: string;
   name: string;
@@ -26,13 +38,28 @@ export interface CargoTask {
   lastRun: number | null;
   runCount: number;
   source: string;
+  sourceLine: number;
 }
 
 export interface HistoryItem {
+  runId?: string | null;
   cmd: string;
   lastRun: number;
   count: number;
   lastCwd: string;
+}
+
+export interface RecentRun extends HistoryItem {
+  projectPath: string;
+}
+
+export type HistoryDeletion =
+  | { kind: "project"; projectPath: string; cmd: string; through: number }
+  | { kind: "run"; cwd: string; cmd: string; ts: number; runId: string | null };
+
+export interface HistoryOutput {
+  path: string;
+  text: string;
 }
 
 export interface HookStatus {
@@ -52,4 +79,5 @@ export interface ResolvedLink {
 
 export type TermEvent =
   | { type: "data"; bytes: number[] }
+  | { type: "run"; id: string | null }
   | { type: "exit"; code: number | null };

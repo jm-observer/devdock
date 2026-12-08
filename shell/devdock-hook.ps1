@@ -73,7 +73,17 @@
     function global:__devdock_WriteEntry([long]$Ts, [string]$Cwd, [string]$Cmd) {
         if (-not $Cwd) { return }
         $entry = [ordered]@{ ts = $Ts; cwd = $Cwd; cmd = $Cmd }
+        if ($env:DEVDOCK -eq '1') {
+            $entry.runId = [Guid]::NewGuid().ToString('N')
+            if ($env:DEVDOCK_PROJECT_PATH) { $entry.projectPath = $env:DEVDOCK_PROJECT_PATH }
+        }
         __devdock_AppendLine ($entry | ConvertTo-Json -Compress)
+        if ($entry.runId) {
+            $global:__devdockHook.ActiveRun = $entry.runId
+            # ConPTY 直接转发 OSC，屏幕文本按帧发送。先让输入行完成绘制。
+            [System.Threading.Thread]::Sleep(35)
+            [Console]::Write("$([char]27)]6973;$($entry.runId)$([char]7)")
+        }
     }
 
     # PSReadLine 的 HistoryNoDuplicates（默认开）让「与上一条相同」的命令根本不进 AddToHistoryHandler，
@@ -84,7 +94,7 @@
         $st = $global:__devdockHook
         $h = Get-History -Count 1
         if ($h -and $h.Id -ne $st.LastHistoryId) {
-            if (-not $st.HandlerFired -and $st.LastAllowed -and $h.CommandLine -ceq $st.LastLine) {
+            if ($env:DEVDOCK -ne '1' -and -not $st.HandlerFired -and $st.LastAllowed -and $h.CommandLine -ceq $st.LastLine) {
                 $ts = [DateTimeOffset]::new($h.StartExecutionTime).ToUnixTimeMilliseconds()
                 __devdock_WriteEntry $ts $st.PromptCwd $h.CommandLine
             }
@@ -94,7 +104,9 @@
         $st.PromptCwd = __devdock_Cwd
     }
 
-    if (-not $global:__devdockHook.History) {
+    # 已安装的用户配置可能先加载旧版 hook。升级内置终端的处理器时沿用原始用户设置。
+    $__dd_capture = $env:DEVDOCK -eq '1'
+    if (-not $global:__devdockHook.History -or ($__dd_capture -and -not $global:__devdockHook.CaptureHistory)) {
         if (-not (Get-Command Set-PSReadLineOption -ErrorAction SilentlyContinue)) {
             # 交互式宿主里 PSReadLine 可能尚未加载（如 -NoExit -Command 启动）；输入被重定向时不加载
             try {
@@ -103,7 +115,10 @@
         }
         if (Get-Command Set-PSReadLineOption -ErrorAction SilentlyContinue) {
             try {
-                $global:__devdockHook.OrigHistoryHandler = (Get-PSReadLineOption).AddToHistoryHandler
+                if ($env:DEVDOCK -eq '1') { Set-PSReadLineOption -HistoryNoDuplicates:$false }
+                if (-not $global:__devdockHook.History) {
+                    $global:__devdockHook.OrigHistoryHandler = (Get-PSReadLineOption).AddToHistoryHandler
+                }
                 Set-PSReadLineOption -AddToHistoryHandler {
                     param([string]$line)
                     $orig = $global:__devdockHook.OrigHistoryHandler
@@ -124,6 +139,7 @@
                     return $result
                 }
                 $global:__devdockHook.History = $true
+                $global:__devdockHook.CaptureHistory = $__dd_capture
                 $h = Get-History -Count 1
                 $global:__devdockHook.LastHistoryId = if ($h) { $h.Id } else { $null }
                 $global:__devdockHook.PromptCwd = __devdock_Cwd
@@ -151,10 +167,17 @@
         return "$esc]7;$uri$st$esc]9;9;`"$Path`"$st"
     }
 
-    if (-not $global:__devdockHook.Prompt) {
-        $global:__devdockHook.OrigPrompt = $function:prompt
+    if (-not $global:__devdockHook.Prompt -or ($__dd_capture -and -not $global:__devdockHook.CapturePrompt)) {
+        if (-not $global:__devdockHook.Prompt) { $global:__devdockHook.OrigPrompt = $function:prompt }
         function global:prompt {
             $__dd_code = $global:LASTEXITCODE
+            $end = ''
+            if ($global:__devdockHook.ActiveRun) {
+                # 等输出帧提交后，再由宿主在提示符前写入结束标记。
+                [System.Threading.Thread]::Sleep(35)
+                $end = "$([char]27)]6973;end$([char]7)"
+                $global:__devdockHook.ActiveRun = $null
+            }
             if ($global:__devdockHook.History) { try { __devdock_CatchUp } catch { } }
             $orig = $global:__devdockHook.OrigPrompt
             if ($orig) {
@@ -168,8 +191,9 @@
                 if ($cwd) { $osc = __devdock_Osc $cwd }
             } catch { }
             $global:LASTEXITCODE = $__dd_code
-            return "$osc$out"
+            return "$end$osc$out"
         }
         $global:__devdockHook.Prompt = $true
+        $global:__devdockHook.CapturePrompt = $__dd_capture
     }
 }

@@ -1,5 +1,5 @@
 // 仅在普通浏览器里（不在 Tauri 里）启用：给布局预览用的假数据。Tauri 里永远不走这里。
-import type { CargoTask, HistoryItem, Project } from "./types";
+import type { CargoTask, HistoryDeletion, HistoryItem, Project } from "./types";
 
 const now = Date.now();
 const min = (m: number) => now - m * 60_000;
@@ -15,6 +15,7 @@ const projects: Project[] = [
 const tasks: CargoTask[] = [
   {
     name: "dev",
+    sourceLine: 1,
     description: "起 GUI 开发态（热重载）。注意 GUI 是瘦客户端，需另有 agent 在跑才连得上管道",
     category: null,
     aliasOf: null,
@@ -24,6 +25,7 @@ const tasks: CargoTask[] = [
   },
   {
     name: "package",
+    sourceLine: 7,
     description: "打包一体化 NSIS 安装程序（GUI + agent + 救援 CLI + mihomo）",
     category: null,
     aliasOf: null,
@@ -34,6 +36,7 @@ const tasks: CargoTask[] = [
   },
   {
     name: "build",
+    sourceLine: 14,
     description: null,
     category: null,
     aliasOf: "package",
@@ -56,10 +59,40 @@ const table: Record<string, unknown> = {
   projects_rescan: projects,
   tasks_list: tasks,
   history_list: history,
+  history_output: null,
   history_hook_status: { installedInProfile: false, historyFile: "", hookScript: "" },
 };
 
-export async function mockInvoke<T>(cmd: string): Promise<T> {
+export async function mockInvoke<T>(cmd: string, args?: unknown): Promise<T> {
+  const path = (args as { path?: string } | undefined)?.path;
+  if (cmd === "history_recent") {
+    return history.map((item) => ({ ...item, projectPath: item.lastCwd })) as T;
+  }
+  if (cmd === "history_delete") {
+    const { deletion } = args as { deletion: HistoryDeletion };
+    for (let index = history.length - 1; index >= 0; index--) {
+      const item = history[index];
+      if (item.cmd !== deletion.cmd) continue;
+      const matches = deletion.kind === "project"
+        ? item.lastCwd === deletion.projectPath && item.lastRun <= deletion.through
+        : item.lastCwd === deletion.cwd && item.lastRun === deletion.ts;
+      if (matches) history.splice(index, 1);
+    }
+    return undefined as T;
+  }
+  if (cmd === "project_find_files") {
+    const { roots, query } = args as { roots: string[]; query: string };
+    return roots.filter((root) => projects.some((project) => project.path === root && project.hasMakefile))
+      .filter((root) => "makefile.toml".includes(query.toLowerCase())
+        || (root + "\\Makefile.toml").toLowerCase() === query.replace(/\//g, "\\").toLowerCase())
+      .map((root) => ({ projectPath: root, path: root + "\\Makefile.toml", relativePath: "Makefile.toml" })) as T;
+  }
+  if (cmd === "project_files") {
+    return [{ name: "Makefile.toml", path: path + "\\Makefile.toml", isDir: false }].filter(
+      () => projects.some((project) => project.path === path && project.hasMakefile)
+    ) as T;
+  }
+  if (cmd === "project_read_file") return tasks.map((task) => task.source).join("\n\n") as T;
   if (cmd in table) return table[cmd] as T;
   throw new Error(`mock: ${cmd} 未模拟`);
 }

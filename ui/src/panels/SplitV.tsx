@@ -7,6 +7,7 @@ interface Props {
   defaultRatio: number;
   top: React.ReactNode;
   bottom: React.ReactNode;
+  topMaximized?: boolean;
 }
 
 const MIN = 0.15;
@@ -16,7 +17,7 @@ export function clampRatio(r: number): number {
   return Number.isFinite(r) ? Math.min(MAX, Math.max(MIN, r)) : 0.5;
 }
 
-export function SplitV({ storageKey, defaultRatio, top, bottom }: Props) {
+export function SplitV({ storageKey, defaultRatio, top, bottom, topMaximized = false }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState(() => {
     const saved = Number(localStorage.getItem(storageKey));
@@ -41,11 +42,12 @@ export function SplitV({ storageKey, defaultRatio, top, bottom }: Props) {
 
   return (
     <div ref={box} className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0" style={{ height: `${ratio * 100}%` }}>
+      <div className="min-h-0" style={{ height: topMaximized ? "100%" : `${ratio * 100}%` }}>
         {top}
       </div>
       <div
         role="separator"
+        hidden={topMaximized}
         aria-orientation="horizontal"
         title="拖动调整上下比例，双击恢复默认"
         onDoubleClick={() => setRatio(defaultRatio)}
@@ -58,7 +60,7 @@ export function SplitV({ storageKey, defaultRatio, top, bottom }: Props) {
         }}
         className="h-1 shrink-0 cursor-row-resize border-y border-neutral-800 bg-neutral-900 hover:bg-sky-800"
       />
-      <div className="min-h-0 flex-1">{bottom}</div>
+      <div hidden={topMaximized} className="min-h-0 flex-1">{bottom}</div>
     </div>
   );
 }

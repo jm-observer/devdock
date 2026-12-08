@@ -4,15 +4,17 @@
 import { Channel } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal, type IDisposable } from "@xterm/xterm";
+import { Terminal, type IDisposable, type ITheme } from "@xterm/xterm";
 import { api, type TermEvent } from "../api";
 import { attachLinks } from "../links/attachLinks";
+import type { Theme } from "../theme";
 import { parseOsc7, parseOsc9 } from "./osc";
 
 export interface SessionCallbacks {
   onCwd(session: TermSession, cwd: string): void;
   /** 每出一次提示符（hook 每次 prompt 都发 OSC 7/9;9，不论目录变没变）——上一条命令已进历史 */
   onPrompt?(session: TermSession): void;
+  onRun?(session: TermSession, id: string | null): void;
   onExit(session: TermSession, code: number | null): void;
   onRunLink?(session: TermSession, cmd: string): void;
 }
@@ -20,7 +22,19 @@ export interface SessionCallbacks {
 export interface StartupCommand {
   cmd: string;
   cwd: string;
+  skipHistory?: boolean;
 }
+
+const terminalThemes: Record<Theme, ITheme> = {
+  dark: { background: "#0a0a0a", foreground: "#d4d4d4", selectionBackground: "#264f78" },
+  light: {
+    background: "#ffffff", foreground: "#262626", cursor: "#262626", selectionBackground: "#cce5ff",
+    black: "#262626", red: "#b91c1c", green: "#166534", yellow: "#854d0e", blue: "#1d4ed8",
+    magenta: "#86198f", cyan: "#0e7490", white: "#525252", brightBlack: "#737373",
+    brightRed: "#be123c", brightGreen: "#047857", brightYellow: "#92400e", brightBlue: "#0369a1",
+    brightMagenta: "#7e22ce", brightCyan: "#155e75", brightWhite: "#404040",
+  },
+};
 
 export class TermSession {
   readonly term: Terminal;
@@ -50,7 +64,7 @@ export class TermSession {
       cursorBlink: true,
       scrollback: 10000,
       allowProposedApi: true,
-      theme: { background: "#0a0a0a", foreground: "#d4d4d4", selectionBackground: "#264f78" },
+      theme: terminalThemes.dark,
     });
     this.term.loadAddon(this.fit);
 
@@ -73,6 +87,10 @@ export class TermSession {
     );
 
     this.term.attachCustomKeyEventHandler((e) => this.handleKey(e));
+  }
+
+  setTheme(theme: Theme) {
+    this.term.options.theme = terminalThemes[theme];
   }
 
   /** 挂到 DOM。首次挂载时 open + 起 PTY；再次挂载（换了容器节点）只搬 DOM。 */
@@ -170,6 +188,8 @@ export class TermSession {
       if (this.disposed) return;
       if (ev.type === "data") {
         this.term.write(new Uint8Array(ev.bytes));
+      } else if (ev.type === "run") {
+        this.cb.onRun?.(this, ev.id);
       } else {
         this.exited = true;
         this.pending.length = 0;
@@ -178,7 +198,9 @@ export class TermSession {
       }
     };
     try {
-      const id = await api.termSpawn(this.cwd, this.term.cols, this.term.rows, ch, this.startup?.cmd);
+      const id = await api.termSpawn(
+        this.cwd, this.term.cols, this.term.rows, ch, this.startup?.cmd, this.projectPath, this.startup?.skipHistory,
+      );
       if (this.disposed) {
         void api.termKill(id).catch(() => {});
         return;

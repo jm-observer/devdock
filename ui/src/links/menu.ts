@@ -26,12 +26,12 @@ export function showMenu(x: number, y: number, title: string, items: MenuItem[])
     minWidth: "180px",
     maxWidth: "480px",
     padding: "4px 0",
-    background: "#262626",
-    border: "1px solid #404040",
+    background: "rgb(var(--neutral-800, 38 38 38))",
+    border: "1px solid rgb(var(--neutral-700, 64 64 64))",
     borderRadius: "6px",
     boxShadow: "0 6px 20px rgba(0,0,0,.45)",
     font: "13px system-ui, 'Microsoft YaHei UI', sans-serif",
-    color: "#e5e5e5",
+    color: "rgb(var(--neutral-200, 229 229 229))",
     userSelect: "none",
   } satisfies Partial<CSSStyleDeclaration>);
 
@@ -40,14 +40,14 @@ export function showMenu(x: number, y: number, title: string, items: MenuItem[])
   head.title = title;
   Object.assign(head.style, {
     padding: "4px 12px 6px",
-    color: "#a3a3a3",
+    color: "rgb(var(--neutral-400, 163 163 163))",
     fontSize: "12px",
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
     direction: "rtl", // 路径太长时省略开头，保留文件名
     textAlign: "left",
-    borderBottom: "1px solid #404040",
+    borderBottom: "1px solid rgb(var(--neutral-700, 64 64 64))",
     marginBottom: "4px",
   } satisfies Partial<CSSStyleDeclaration>);
   el.appendChild(head);
@@ -57,7 +57,7 @@ export function showMenu(x: number, y: number, title: string, items: MenuItem[])
     b.setAttribute("role", "menuitem");
     b.textContent = item.label;
     Object.assign(b.style, { padding: "5px 12px", cursor: "pointer" });
-    b.addEventListener("mouseenter", () => (b.style.background = "#3b3b3b"));
+    b.addEventListener("mouseenter", () => (b.style.background = "rgb(var(--neutral-700, 59 59 59))"));
     b.addEventListener("mouseleave", () => (b.style.background = ""));
     b.addEventListener("mousedown", (e) => e.stopPropagation());
     b.addEventListener("click", (e) => {

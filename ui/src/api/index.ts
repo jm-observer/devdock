@@ -3,7 +3,12 @@ import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { isTauri, mockInvoke } from "./mock";
 import type {
   CargoTask,
+  FileEntry,
+  FileMatch,
   HistoryItem,
+  HistoryDeletion,
+  HistoryOutput,
+  RecentRun,
   HookStatus,
   Project,
   ProjectsConfig,
@@ -14,9 +19,13 @@ import type {
 export * from "./types";
 
 /** 浏览器里预览布局时走假数据（见 mock.ts），Tauri 里走真命令。 */
-const invoke: typeof tauriInvoke = isTauri ? tauriInvoke : (cmd) => mockInvoke(cmd);
+const invoke: typeof tauriInvoke = isTauri ? tauriInvoke : (cmd, args) => mockInvoke(cmd, args);
 
 export const api = {
+  projectFiles: (path: string) => invoke<FileEntry[]>("project_files", { path }),
+  projectFindFiles: (roots: string[], query: string) => invoke<FileMatch[]>("project_find_files", { roots, query }),
+  projectReadFile: (path: string) => invoke<string>("project_read_file", { path }),
+  projectReadImage: (path: string) => invoke<ArrayBuffer>("project_read_image", { path }),
   projectsList: () => invoke<Project[]>("projects_list"),
   projectsRescan: () => invoke<Project[]>("projects_rescan"),
   projectsConfig: () => invoke<ProjectsConfig>("projects_config"),
@@ -28,11 +37,14 @@ export const api = {
 
   historyList: (projectPath: string, limit?: number) =>
     invoke<HistoryItem[]>("history_list", { projectPath, limit }),
+  historyRecent: (projectPaths: string[]) => invoke<RecentRun[]>("history_recent", { projectPaths }),
+  historyDelete: (deletion: HistoryDeletion) => invoke<void>("history_delete", { deletion }),
+  historyOutput: (id: string) => invoke<HistoryOutput | null>("history_output", { id }),
   historyHookStatus: () => invoke<HookStatus>("history_hook_status"),
   historyInstallHook: () => invoke<HookStatus>("history_install_hook"),
 
-  termSpawn: (cwd: string, cols: number, rows: number, onEvent: Channel<TermEvent>, command?: string) =>
-    invoke<number>("term_spawn", { cwd, cols, rows, onEvent, command }),
+  termSpawn: (cwd: string, cols: number, rows: number, onEvent: Channel<TermEvent>, command?: string, projectPath?: string, skipHistory?: boolean) =>
+    invoke<number>("term_spawn", { cwd, cols, rows, onEvent, command, projectPath, skipHistory }),
   termWrite: (id: number, data: string) => invoke<void>("term_write", { id, data }),
   termResize: (id: number, cols: number, rows: number) =>
     invoke<void>("term_resize", { id, cols, rows }),

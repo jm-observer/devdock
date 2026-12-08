@@ -11,6 +11,10 @@
 |---|---|---|
 | 扫描根目录 / 手动添加；按最近修改倒序 | 上：cargo-make 任务；下：本项目 PowerShell 历史；各按最近执行倒序；**单击 = 在内容区查看，双击 = 在新终端标签执行** | 选中项的内容：任务在 Makefile.toml 里的原文（`CargoTask.source`）/ 历史命令详情；**二期在这里看 Markdown** |
 
+cargo-make 任务的右键菜单提供“定位到文件”，使用任务定义的行号（`CargoTask.sourceLine`，从 1 开始）在右侧内容区打开完整的 `Makefile.toml` 并高亮定义行。单击项目切换当前项目，双击项目展开或收起文件树。项目列表每分钟重新扫描一次。搜索按钮按文件名、相对路径或绝对路径搜索列表中的项目，选中结果后切换到所属项目、展开父目录、高亮文件并在右侧预览。
+
+命令列可切换到“所有项目 PowerShell”，按执行时间显示最近的命令。点击执行中的记录会选中对应项目和终端标签。右侧显示内置终端保存的输出，可以点击输出里的文件路径，也可以在资源管理器中定位原始日志。
+
 **下半部分：终端**，每项目多标签；切项目不杀进程；输出里路径可点。
 
 底栏：活动终端的 cwd + git 分支。
@@ -69,8 +73,10 @@ Tauri 命令返回 `Result<T, String>`，库内部用 `anyhow`。
 - **读取**：`entries_under(root)` = cwd 等于 root 或在 root 之下（按规范化路径前缀 + 分隔符边界判断，
   大小写不敏感）的全部记录。`history_list` 按命令文本合并（count、最大 ts、对应 cwd），倒序截断
   （默认 200）。JSONL 坏行跳过。文件不存在 → 空。
+- 内置 PowerShell 的历史记录另带 `runId` 和 `projectPath`。ConPTY 捕获每次执行的输出，保存在历史文件同级的 `logs/<runId>.log`，单次最多 4 MiB。历史文件默认在 `%LOCALAPPDATA%\devdock`。
 - `history_install_hook`：仅界面按钮触发；往 `$PROFILE`（CurrentUserCurrentHost，用
-  `pwsh -NoProfile -Command $PROFILE` 取路径）追加 dot-source 行，已存在则不重复加。
+  `pwsh -NoProfile -Command $PROFILE` 取路径）追加 dot-source 行，加载
+  `%LOCALAPPDATA%\devdock\shell\devdock-hook.ps1`。仍可用的旧版本 hook 也会被识别。
   `installed_in_profile` 按 profile 里是否含 hook 路径判断。
 
 ## terminal
@@ -94,6 +100,7 @@ Tauri 命令返回 `Result<T, String>`，库内部用 `anyhow`。
   (cwd, 文本) 缓存。列号换算用 xterm 的 buffer API，别按字节算（中文双宽）。
 - 交互：Ctrl+左键 → executable：`ctx.runInTerminal("& '<path>'")`；dir：reveal；其它：open（带行号）。
   右键 → 菜单：运行（仅 executable）/ 打开 / 打开所在目录 / 复制路径。菜单可用原生 DOM 实现。
+  从链接启动可执行文件时保留终端标签和输出，自动生成的 `& '<path>'` 不写入 PowerShell 历史。
 - Rust：`links_resolve` 解析 `:line:col` / `(line,col)` 后缀，相对路径按 cwd 拼接，canonicalize 校验存在，
   按扩展名定 kind（exe/bat/cmd/ps1 → executable，md → markdown）。`links_reveal` = `explorer /select,<path>`
   （目录直接 `explorer <path>`）。`links_open`：有 line 且是源码 → `code -g <path>:<line>[:<col>]`

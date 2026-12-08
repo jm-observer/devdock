@@ -1,0 +1,14 @@
+[tasks.dev]
+description = "启动 devdock 开发模式"
+command = "cargo"
+args = ["tauri", "dev"]
+
+[tasks.build]
+description = "编译 devdock release 二进制"
+command = "cargo"
+args = ["tauri", "build", "--no-bundle"]
+
+[tasks.package]
+description = "编译 release 并打包 Windows NSIS 安装程序"
+command = "cargo"
+args = ["tauri", "build", "--bundles", "nsis", "--ci"]

@@ -10,8 +10,13 @@ mod terminal;
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(terminal::TermState::default())
         .invoke_handler(tauri::generate_handler![
+            projects::files::project_files,
+            projects::files::project_find_files,
+            projects::files::project_read_file,
+            projects::files::project_read_image,
             projects::projects_list,
             projects::projects_rescan,
             projects::projects_config,
@@ -20,6 +25,9 @@ fn main() {
             projects::projects_remove,
             tasks::tasks_list,
             history::history_list,
+            history::history_delete,
+            history::history_recent,
+            history::history_output,
             history::history_hook_status,
             history::history_install_hook,
             terminal::term_spawn,

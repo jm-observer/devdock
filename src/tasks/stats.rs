@@ -105,6 +105,8 @@ mod tests {
 
     fn e(ts: i64, cmd: &str) -> HistoryEntry {
         HistoryEntry {
+            run_id: None,
+            project_path: None,
             ts,
             cwd: r"D:\git\p".into(),
             cmd: cmd.into(),
@@ -206,6 +208,7 @@ mod tests {
             last_run,
             run_count: 0,
             source: String::new(),
+            source_line: 1,
         }
     }
 

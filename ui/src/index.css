@@ -2,6 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+  --neutral-100: 245 245 245;
+  --neutral-200: 229 229 229;
+  --neutral-300: 212 212 212;
+  --neutral-400: 163 163 163;
+  --neutral-500: 115 115 115;
+  --neutral-600: 82 82 82;
+  --neutral-700: 64 64 64;
+  --neutral-800: 38 38 38;
+  --neutral-900: 23 23 23;
+  --neutral-950: 10 10 10;
+  --sky-100: 224 242 254;
+  --sky-400: 56 189 248;
+  --sky-800: 7 89 133;
+  --sky-900: 12 74 110;
+  --emerald-400: 52 211 153;
+  --emerald-500: 16 185 129;
+  --red-400: 248 113 113;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --neutral-100: 23 23 23;
+  --neutral-200: 38 38 38;
+  --neutral-300: 64 64 64;
+  --neutral-400: 82 82 82;
+  --neutral-500: 95 95 95;
+  --neutral-600: 115 115 115;
+  --neutral-700: 163 163 163;
+  --neutral-800: 222 222 222;
+  --neutral-900: 245 245 245;
+  --neutral-950: 255 255 255;
+  --sky-100: 12 74 110;
+  --sky-400: 3 105 161;
+  --sky-800: 186 230 253;
+  --sky-900: 224 242 254;
+  --emerald-400: 4 120 87;
+  --emerald-500: 4 120 87;
+  --red-400: 185 28 28;
+}
+
 html,
 body,
 #root {
@@ -10,4 +52,30 @@ body,
   overflow: hidden;
   font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
   font-size: 13px;
+}
+
+@layer components {
+  .markdown-preview { @apply mx-auto max-w-4xl break-words px-5 py-4 leading-relaxed; }
+  .markdown-preview :where(h1, h2, h3, h4, h5, h6) { @apply mb-3 mt-6 font-semibold leading-tight text-neutral-100; }
+  .markdown-preview :where(h1, h2) { @apply border-b border-neutral-800 pb-2; }
+  .markdown-preview h1 { font-size: 2.143em; }
+  .markdown-preview h2 { font-size: 1.714em; }
+  .markdown-preview h3 { font-size: 1.429em; }
+  .markdown-preview :where(p, ul, ol, blockquote, pre, .markdown-table, .markdown-diagram) { @apply mb-4; }
+  .markdown-preview > :first-child { @apply mt-0; }
+  .markdown-preview :where(ul, ol) { @apply pl-6; }
+  .markdown-preview ul { @apply list-disc; }
+  .markdown-preview ol { @apply list-decimal; }
+  .markdown-preview li > :where(p, ul, ol) { @apply mb-1; }
+  .markdown-preview .task-list-item { @apply list-none; }
+  .markdown-preview input[type="checkbox"] { @apply mr-1 align-middle; }
+  .markdown-preview a { @apply text-sky-400 underline; }
+  .markdown-preview blockquote { @apply border-l-4 border-neutral-700 pl-4 text-neutral-400; }
+  .markdown-preview code { @apply rounded bg-neutral-800 px-1 py-0.5 font-mono; font-size: 0.857em; }
+  .markdown-preview pre { @apply overflow-auto rounded bg-neutral-900 p-3; }
+  .markdown-preview pre code { @apply bg-transparent p-0; }
+  .markdown-preview .markdown-table { @apply overflow-auto; }
+  .markdown-preview :where(th, td) { @apply border border-neutral-800 px-3 py-1.5; }
+  .markdown-preview :where(th, tr:nth-child(even)) { @apply bg-neutral-900; }
+  .markdown-preview hr { @apply my-5 border-neutral-800; }
 }

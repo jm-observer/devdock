@@ -15,6 +15,7 @@ pub struct TaskDef {
     pub alias_of: Option<String>,
     /// 任务在文件里的原文，见 `source.rs`
     pub source: String,
+    pub source_line: usize,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +60,10 @@ pub fn parse_makefile(text: &str) -> Result<Vec<TaskDef>> {
                 category: str_field("category"),
                 alias_of: str_field("windows_alias").or_else(|| str_field("alias")),
                 source: index.task_source(&name),
+                source_line: 1 + text.as_bytes()[..pos]
+                    .iter()
+                    .filter(|&&b| b == b'\n')
+                    .count(),
                 name,
             },
         ));
@@ -89,6 +94,10 @@ script = "echo"
 "#;
         let v = parse_makefile(text).unwrap();
         assert_eq!(names(&v), ["zeta", "alpha", "mid"]);
+        assert_eq!(
+            v.iter().map(|t| t.source_line).collect::<Vec<_>>(),
+            [2, 5, 8]
+        );
     }
 
     #[test]
@@ -163,6 +172,7 @@ b = { description = "inline b" }
 "#;
         let v = parse_makefile(text).unwrap();
         assert_eq!(names(&v), ["b", "a.dotted"]);
+        assert_eq!((v[0].source_line, v[1].source_line), (3, 4));
         assert_eq!(v[0].description.as_deref(), Some("inline b"));
     }
 

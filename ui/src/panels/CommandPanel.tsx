@@ -1,14 +1,22 @@
 import clsx from "clsx";
 import { CornerDownRight, Play, SquarePlus, TerminalSquare } from "lucide-react";
-import type { CargoTask, HistoryItem, HookStatus } from "../api";
+import { showMenu } from "../links/menu";
+import type { CargoTask, HistoryDeletion, HistoryItem, HookStatus, RecentRun } from "../api";
 import type { Selection } from "./selection";
 import { relativeTime } from "./time";
 
 interface Props {
+  projectPath: string;
   hasMakefile: boolean;
   tasks: CargoTask[];
   tasksError: string | null;
   history: HistoryItem[];
+  recent: RecentRun[];
+  showRecent: boolean;
+  runningIds: ReadonlySet<string>;
+  onShowRecent(recent: boolean): void;
+  onRunRecent(entry: RecentRun): void;
+  onDeleteHistory(deletion: HistoryDeletion): Promise<void>;
   hook: HookStatus | null;
   selection: Selection;
   onSelect(sel: Selection): void;
@@ -18,8 +26,47 @@ interface Props {
 
 export function CommandPanel(props: Props) {
   const { tasks, history, onRun, selection, onSelect } = props;
+  const deleteMenu = (event: React.MouseEvent, deletion: HistoryDeletion) => {
+    event.preventDefault();
+    showMenu(event.clientX, event.clientY, deletion.cmd, [
+      { label: "删除记录", run: () => props.onDeleteHistory(deletion) },
+    ]);
+  };
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <div role="tablist" aria-label="命令列表" className="flex gap-2 border-b border-neutral-800 px-2 py-1 text-xs">
+        <button role="tab" aria-selected={!props.showRecent} onClick={() => props.onShowRecent(false)}
+          className={props.showRecent ? "text-neutral-500" : "text-sky-400"}>项目命令</button>
+        <button role="tab" aria-selected={props.showRecent} onClick={() => props.onShowRecent(true)}
+          className={props.showRecent ? "text-sky-400" : "text-neutral-500"}>所有项目 PowerShell</button>
+      </div>
+      {props.showRecent ? (
+        <Section title="PowerShell 历史" hint="所有项目 · 按最近执行" grow>
+          {props.recent.length === 0 && <div className="px-2 py-2 text-xs text-neutral-500">还没有记录。</div>}
+          {props.recent.map((entry, index) => {
+            const live = !!entry.runId && props.runningIds.has(entry.runId);
+            const selectedRun = selection?.kind === "history" ? selection.run : undefined;
+            const active = !!selectedRun && (entry.runId
+              ? entry.runId === selectedRun.runId
+              : entry.projectPath === selectedRun.projectPath && entry.cmd === selectedRun.cmd && entry.lastRun === selectedRun.lastRun);
+            return (
+              <Row key={entry.runId ?? index} title={entry.lastCwd} active={active}
+                onContextMenu={(event) => deleteMenu(event, {
+                  kind: "run", cmd: entry.cmd, cwd: entry.lastCwd, ts: entry.lastRun, runId: entry.runId ?? null,
+                })}
+                onClick={() => onSelect({ kind: "history", cmd: entry.cmd, run: entry })}
+                onDoubleClick={() => { if (!live) props.onRunRecent(entry); }}>
+                <TerminalSquare size={13} className="mt-0.5 shrink-0 text-neutral-600" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-mono text-xs">{entry.cmd}</div>
+                  <div className="truncate text-[11px] text-neutral-500">{entry.projectPath}</div>
+                </div>
+                {live ? <span className="shrink-0 text-[11px] text-emerald-400">执行中</span> : <Ago ms={entry.lastRun} />}
+              </Row>
+            );
+          })}
+        </Section>
+      ) : <>
       <Section title="cargo make" hint="按最近执行">
         {props.tasksError && <div className="px-2 py-1 text-xs text-red-400">Makefile.toml 解析失败：{props.tasksError}</div>}
         {!props.tasksError && tasks.length === 0 && (
@@ -30,7 +77,14 @@ export function CommandPanel(props: Props) {
           return (
             <Row
               key={t.name}
-              title={`${cmd}\n单击查看内容 · 双击在新标签执行`}
+              title={`${cmd}\n单击查看内容 · 双击在新标签执行 · 右键定位到文件`}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                const path = props.projectPath.replace(/[\\/]+$/, "") + "\\Makefile.toml";
+                showMenu(event.clientX, event.clientY, cmd, [
+                  { label: "定位到文件", run: () => onSelect({ kind: "file", path, line: t.sourceLine }) },
+                ]);
+              }}
               active={selection?.kind === "task" && selection.name === t.name}
               onClick={() => onSelect({ kind: "task", name: t.name })}
               onDoubleClick={() => onRun(cmd)}
@@ -70,17 +124,25 @@ export function CommandPanel(props: Props) {
           <Row
             key={h.cmd}
             title={`${h.cmd}\n单击查看 · 双击在新标签执行`}
+            onContextMenu={(event) => deleteMenu(event, {
+              kind: "project", projectPath: props.projectPath, cmd: h.cmd, through: h.lastRun,
+            })}
             active={selection?.kind === "history" && selection.cmd === h.cmd}
             onClick={() => onSelect({ kind: "history", cmd: h.cmd })}
-            onDoubleClick={() => onRun(h.cmd)}
+            onDoubleClick={() => {
+              if (!h.runId || !props.runningIds.has(h.runId)) onRun(h.cmd);
+            }}
           >
             <TerminalSquare size={13} className="mt-0.5 shrink-0 text-neutral-600" />
             <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{h.cmd}</span>
             <NewTabBtn onClick={() => onRun(h.cmd)} />
-            <Ago ms={h.lastRun} />
+            {h.runId && props.runningIds.has(h.runId)
+              ? <span className="shrink-0 text-[11px] text-emerald-400">执行中</span>
+              : <Ago ms={h.lastRun} />}
           </Row>
         ))}
       </Section>
+      </>}
     </div>
   );
 }
@@ -97,10 +159,11 @@ function Section(props: { title: string; hint: string; grow?: boolean; children:
   );
 }
 
-function Row(props: { title: string; active: boolean; onClick(): void; onDoubleClick(): void; children: React.ReactNode }) {
+function Row(props: { title: string; active: boolean; onClick(): void; onDoubleClick(): void; onContextMenu?: React.MouseEventHandler<HTMLDivElement>; children: React.ReactNode }) {
   return (
     <div
       title={props.title}
+      onContextMenu={props.onContextMenu}
       onClick={props.onClick}
       onDoubleClick={props.onDoubleClick}
       className={clsx(

@@ -20,6 +20,8 @@ use anyhow::{anyhow, Context};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use tauri::ipc::Channel;
 
+mod capture;
+
 /// 攒批时间窗：首个字节到达后最多等这么久再推（~一帧）。
 const BATCH_WINDOW: Duration = Duration::from_millis(8);
 /// 攒批上限：攒够即推，不等时间窗。
@@ -74,6 +76,8 @@ impl TermState {
         rows: u16,
         on_event: Channel<TermEvent>,
         command: Option<&str>,
+        project_path: Option<&str>,
+        skip_history: bool,
     ) -> anyhow::Result<u32> {
         let cwd = Path::new(cwd);
         anyhow::ensure!(cwd.is_dir(), "目录不存在：{}", cwd.display());
@@ -82,9 +86,15 @@ impl TermState {
             .openpty(pty_size(cols, rows))
             .context("openpty 失败")?;
 
+        let mut command = shell_command(cwd, hook, command);
+        command.env("DEVDOCK_PROJECT_PATH", project_path.unwrap_or_default());
+        command.env(
+            "DEVDOCK_SKIP_STARTUP_HISTORY",
+            if skip_history { "1" } else { "" },
+        );
         let mut child = pair
             .slave
-            .spawn_command(shell_command(cwd, hook, command))
+            .spawn_command(command)
             .context("启动 PowerShell 失败")?;
         // slave 持有 PseudoConsole 的一份引用，不放掉的话 drop master 也关不掉 ConPTY
         drop(pair.slave);
@@ -177,7 +187,13 @@ fn flush_loop(
     let mut batch: Vec<u8> = Vec::with_capacity(BATCH_BYTES);
     // 前端已关（标签被关、窗口刷新）时 send 会失败；照常排空，直到 reader 断开
     let mut front_alive = true;
-    let send = |bytes: Vec<u8>, alive: &mut bool| {
+    let mut capture = capture::Capture::new(crate::history::log_dir());
+    let mut send = |bytes: Vec<u8>, alive: &mut bool| {
+        capture.push(&bytes, |event| {
+            if *alive {
+                let _ = out.send(event);
+            }
+        });
         if *alive && out.send(TermEvent::Data { bytes }).is_err() {
             *alive = false;
         }
@@ -207,6 +223,7 @@ fn flush_loop(
     if !batch.is_empty() {
         send(batch, &mut front_alive);
     }
+    capture.finish();
     // reader 断开只会发生在 waiter 摘表之后，退出码此时基本已就绪；给个上限防万一
     let code = exit_rx.recv_timeout(Duration::from_secs(3)).ok().flatten();
     if front_alive {
@@ -287,14 +304,16 @@ fn shell_args(hook: &Path) -> Vec<String> {
              . (& {{ \
                  $command = $env:DEVDOCK_STARTUP_COMMAND; \
                  $dir = $env:DEVDOCK_STARTUP_CWD; \
+                 $skipHistory = $env:DEVDOCK_SKIP_STARTUP_HISTORY -eq '1'; \
                  Remove-Item Env:DEVDOCK_STARTUP_COMMAND, Env:DEVDOCK_STARTUP_CWD; \
+                 Remove-Item Env:DEVDOCK_SKIP_STARTUP_HISTORY -ErrorAction SilentlyContinue; \
                  Set-Location -LiteralPath $dir -ErrorAction Stop; \
                  $script = [scriptblock]::Create($command); \
-                 if ($command.Trim() -and -not $command.StartsWith(' ') -and \
+                 Write-Host ('> ' + $command); \
+                 if (-not $skipHistory -and $command.Trim() -and -not $command.StartsWith(' ') -and \
                      (Get-Command __devdock_WriteEntry -ErrorAction SilentlyContinue)) {{ \
                      try {{ __devdock_WriteEntry ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) (__devdock_Cwd) $command }} catch {{ }} \
                  }}; \
-                 Write-Host ('> ' + $command); \
                  $script \
              }}) \
          }}"
@@ -355,6 +374,7 @@ fn kill_tree_by_pid(pid: u32) {
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum TermEvent {
     Data { bytes: Vec<u8> },
+    Run { id: Option<String> },
     Exit { code: Option<i32> },
 }
 
@@ -368,10 +388,21 @@ pub async fn term_spawn(
     rows: u16,
     on_event: Channel<TermEvent>,
     command: Option<String>,
+    project_path: Option<String>,
+    skip_history: Option<bool>,
 ) -> Result<u32, String> {
     let hook = crate::history::hook_script_path(&app);
     state
-        .spawn(&cwd, &hook, cols, rows, on_event, command.as_deref())
+        .spawn(
+            &cwd,
+            &hook,
+            cols,
+            rows,
+            on_event,
+            command.as_deref(),
+            project_path.as_deref(),
+            skip_history.unwrap_or(false),
+        )
         .map_err(|e| format!("{e:#}"))
 }
 
@@ -437,12 +468,28 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn startup_command_runs_in_requested_directory_and_records_history_once() {
+        let (command, recorded) = run_test_startup_command(false);
+        let recorded = recorded.unwrap();
+        assert_eq!(recorded.lines().count(), 1);
+        let entry: crate::model::HistoryEntry = serde_json::from_str(&recorded).unwrap();
+        assert_eq!(entry.cmd, command);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn link_startup_command_runs_without_recording_history() {
+        let (_, recorded) = run_test_startup_command(true);
+        assert!(recorded.is_none(), "unexpected history: {recorded:?}");
+    }
+
+    #[cfg(windows)]
+    fn run_test_startup_command(skip_history: bool) -> (&'static str, Option<String>) {
         let temp = tempfile::tempdir().unwrap();
         let cwd = temp.path().join("project [1]");
         std::fs::create_dir(&cwd).unwrap();
         let history = temp.path().join("history.jsonl");
         let command = r#"$message = 'a "quoted" value'
-if (-not (Test-Path Env:DEVDOCK_STARTUP_COMMAND)) {
+if (-not (Test-Path Env:DEVDOCK_STARTUP_COMMAND) -and -not (Test-Path Env:DEVDOCK_SKIP_STARTUP_HISTORY)) {
     [IO.File]::WriteAllText((Join-Path $PWD 'result.txt'), $message)
 }"#;
         let args = shell_args(&crate::history::hook_script_path_dev());
@@ -452,6 +499,10 @@ if (-not (Test-Path Env:DEVDOCK_STARTUP_COMMAND)) {
             .current_dir(temp.path())
             .env("DEVDOCK_STARTUP_COMMAND", command)
             .env("DEVDOCK_STARTUP_CWD", &cwd)
+            .env(
+                "DEVDOCK_SKIP_STARTUP_HISTORY",
+                if skip_history { "1" } else { "0" },
+            )
             .env("DEVDOCK_HISTORY_FILE", &history)
             .output()
             .unwrap();
@@ -460,10 +511,10 @@ if (-not (Test-Path Env:DEVDOCK_STARTUP_COMMAND)) {
             std::fs::read_to_string(cwd.join("result.txt")).unwrap(),
             r#"a "quoted" value"#
         );
-        let recorded = std::fs::read_to_string(history).unwrap();
-        assert_eq!(recorded.lines().count(), 1);
-        let entry: crate::model::HistoryEntry = serde_json::from_str(&recorded).unwrap();
-        assert_eq!(entry.cmd, command);
+        let recorded = history
+            .exists()
+            .then(|| std::fs::read_to_string(history).unwrap());
+        (command, recorded)
     }
 
     #[test]
@@ -525,6 +576,99 @@ if (-not (Test-Path Env:DEVDOCK_STARTUP_COMMAND)) {
             .expect("reader 未在 drop master 后 EOF");
         let text = String::from_utf8_lossy(&out);
         assert!(text.contains("devdock-1"), "{text:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn conpty_passes_powershell_run_markers_and_output() {
+        let temp = tempfile::tempdir().unwrap();
+        let history = temp.path().join("history.jsonl");
+        let pair = native_pty_system().openpty(pty_size(120, 24)).unwrap();
+        let mut cmd = shell_command(
+            temp.path(),
+            &crate::history::hook_script_path_dev(),
+            Some("$global:__devdockHook.OrigPrompt = { 'devdock-test> ' }; Write-Output 'devdock-log-test'"),
+        );
+        cmd.env("DEVDOCK_HISTORY_FILE", &history);
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let reader = pair.master.try_clone_reader().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || read_loop(reader, tx));
+        let mut writer = pair.master.take_writer().unwrap();
+        writer.write_all(b"\x1b[1;1R").unwrap();
+        let mut out = Vec::new();
+        let end_marker = b"devdock-test> ";
+        for expected in 1..=3 {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while out
+                .windows(end_marker.len())
+                .filter(|bytes| *bytes == end_marker)
+                .count()
+                < expected
+            {
+                let chunk = rx
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .unwrap_or_else(|error| panic!("{error}: {:?}", String::from_utf8_lossy(&out)));
+                out.extend(chunk);
+            }
+            if expected < 3 {
+                writer
+                    .write_all(b"Write-Output 'devdock-interactive'\r")
+                    .unwrap();
+            }
+        }
+        writer.write_all(b"exit\r").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if child.try_wait().unwrap().is_none() {
+            child.kill().unwrap();
+        }
+        drop(writer);
+        drop(pair.master);
+        while let Ok(chunk) = rx.recv_timeout(Duration::from_secs(5)) {
+            out.extend(chunk);
+        }
+        let text = String::from_utf8_lossy(&out);
+        let entry: crate::model::HistoryEntry = serde_json::from_str(
+            std::fs::read_to_string(history)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap(),
+        )
+        .unwrap();
+        let id = entry.run_id.unwrap();
+        let logs = temp.path().join("logs");
+        let mut capture = capture::Capture::new(logs.clone());
+        let mut events = Vec::new();
+        for chunk in out.chunks(3) {
+            capture.push(chunk, |event| events.push(event));
+        }
+        capture.finish();
+        assert!(
+            matches!(events.first(), Some(TermEvent::Run { id: Some(start) }) if start == &id),
+            "{text:?}"
+        );
+        assert!(
+            matches!(events.get(1), Some(TermEvent::Run { id: None })),
+            "{text:?}"
+        );
+        let log = std::fs::read_to_string(logs.join(format!("{id}.log"))).unwrap();
+        assert!(log.contains("devdock-log-test"), "{log:?} in {text:?}");
+        assert!(
+            !log.contains("Write-Output") && !log.contains("6973"),
+            "{log:?}"
+        );
+        for pair in events[..6].chunks_exact(2).skip(1) {
+            let [TermEvent::Run { id: Some(id) }, TermEvent::Run { id: None }] = pair else {
+                panic!("missing markers for repeated command: {text:?}");
+            };
+            let log = std::fs::read_to_string(logs.join(format!("{id}.log"))).unwrap();
+            assert!(log.contains("devdock-interactive"), "{log:?} in {text:?}");
+        }
     }
 
     /// 回归：父进程带着「忽略 Ctrl+C」拉起 devdock 时，终端里的 ^C 仍要能打断前台程序。
